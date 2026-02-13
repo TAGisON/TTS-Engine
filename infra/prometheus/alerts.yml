@@ -1,0 +1,89 @@
+groups:
+  - name: tts-engine-alerts
+    rules:
+      # High CPU usage
+      - alert: HighCPUUsage
+        expr: process_cpu_seconds_total > 0.8
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "TTS Engine high CPU usage"
+          description: "CPU usage has been above 80% for 2 minutes."
+          runbook_url: "docs/runbook.md#high-cpu"
+
+      # High memory usage
+      - alert: HighMemoryUsage
+        expr: process_resident_memory_bytes / 1024 / 1024 > 1800
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "TTS Engine high memory usage"
+          description: "Memory usage exceeds 1.8GB (limit: 2GB)."
+          runbook_url: "docs/runbook.md#high-memory"
+
+      # Queue size too high
+      - alert: HighQueueSize
+        expr: tts_queue_size > 200
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "TTS request queue growing"
+          description: "Request queue size is {{ $value }} (threshold: 200)."
+          runbook_url: "docs/runbook.md#queue-overflow"
+
+      # High latency p95
+      - alert: HighLatencyP95
+        expr: tts_synthesis_latency_seconds{quantile="0.95"} > 0.15
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "TTS p95 latency above target"
+          description: "p95 synthesis latency is {{ $value }}s (target: 150ms)."
+          runbook_url: "docs/runbook.md#high-latency"
+
+      # High latency p99
+      - alert: CriticalLatencyP99
+        expr: tts_synthesis_latency_seconds{quantile="0.99"} > 0.5
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "TTS p99 latency critical"
+          description: "p99 synthesis latency is {{ $value }}s."
+          runbook_url: "docs/runbook.md#critical-latency"
+
+      # Error rate
+      - alert: HighErrorRate
+        expr: rate(tts_requests_total{status="error"}[5m]) / rate(tts_requests_total[5m]) > 0.05
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "TTS error rate above 5%"
+          description: "Error rate is {{ $value | humanizePercentage }}."
+          runbook_url: "docs/runbook.md#high-error-rate"
+
+      # Service down
+      - alert: TTSEngineDown
+        expr: up{job="tts-engine"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "TTS Engine is down"
+          description: "TTS Engine instance has been unreachable for 1 minute."
+          runbook_url: "docs/runbook.md#service-down"
+
+      # Too many goroutines
+      - alert: TooManyGoroutines
+        expr: go_goroutines > 800
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Goroutine count high"
+          description: "Goroutine count: {{ $value }} (limit: 1000)."

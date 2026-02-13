@@ -1,0 +1,812 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TTS Engine — Offline Piper Testing Platform</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+:root{--bg:#0a0e1a;--card:#111827;--border:#1e293b;--accent:#6366f1;--accent2:#8b5cf6;
+--text:#e2e8f0;--muted:#64748b;--success:#22c55e;--warn:#f59e0b;--error:#ef4444;
+--blue:#3b82f6;--radius:12px}
+body{font-family:'Segoe UI',system-ui,sans-serif;background:var(--bg);color:var(--text);min-height:100vh;overflow-x:hidden}
+
+.header{background:linear-gradient(135deg,#111827 0%,#1e1b4b 100%);border-bottom:1px solid var(--border);padding:16px 24px;display:flex;align-items:center;justify-content:space-between;position:sticky;top:0;z-index:100}
+.header h1{font-size:1.4rem;font-weight:800;background:linear-gradient(135deg,#818cf8,#c084fc,#f472b6);-webkit-background-clip:text;-webkit-text-fill-color:transparent}
+.header .badge{display:flex;align-items:center;gap:8px;background:rgba(34,197,94,0.12);padding:6px 14px;border-radius:20px;font-size:0.78rem;color:var(--success);border:1px solid rgba(34,197,94,0.3)}
+.header .badge .dot{width:8px;height:8px;border-radius:50%;background:var(--success);animation:pulse 2s infinite}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:0.4}}
+
+.tabs{display:flex;gap:4px;padding:8px 24px;background:var(--card);border-bottom:1px solid var(--border)}
+.tab{padding:10px 20px;border:none;background:transparent;color:var(--muted);font-size:0.85rem;font-weight:600;cursor:pointer;border-radius:8px;transition:all 0.2s}
+.tab:hover{color:var(--text);background:rgba(99,102,241,0.1)}
+.tab.active{color:#818cf8;background:rgba(99,102,241,0.15)}
+
+.panel{display:none;padding:20px 24px}
+.panel.active{display:block}
+
+.main-grid{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+@media(max-width:1024px){.main-grid{grid-template-columns:1fr}}
+
+.card{background:var(--card);border-radius:var(--radius);padding:20px;border:1px solid var(--border)}
+.card h2{font-size:0.9rem;color:var(--muted);margin-bottom:14px;display:flex;align-items:center;gap:8px;text-transform:uppercase;letter-spacing:0.5px;font-weight:700}
+
+textarea{width:100%;min-height:120px;background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:14px;color:var(--text);font-size:0.95rem;resize:vertical;font-family:inherit;line-height:1.6}
+textarea:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px rgba(99,102,241,0.15)}
+
+.form-row{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px;align-items:end}
+.form-group{display:flex;flex-direction:column;gap:5px;flex:1;min-width:120px}
+.form-group label{font-size:0.7rem;color:var(--muted);text-transform:uppercase;letter-spacing:0.5px;font-weight:600}
+select,input[type="text"],input[type="number"]{background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:9px 12px;color:var(--text);font-size:0.85rem;width:100%}
+select:focus,input:focus{outline:none;border-color:var(--accent)}
+
+.btn{padding:10px 24px;border:none;border-radius:8px;font-size:0.88rem;font-weight:700;cursor:pointer;transition:all 0.2s;display:inline-flex;align-items:center;gap:6px}
+.btn-primary{background:linear-gradient(135deg,var(--accent),var(--accent2));color:#fff;min-width:140px;justify-content:center}
+.btn-primary:hover{transform:translateY(-1px);box-shadow:0 4px 20px rgba(99,102,241,0.4)}
+.btn-primary:disabled{opacity:0.4;cursor:not-allowed;transform:none}
+.btn-sm{padding:6px 14px;font-size:0.78rem;border-radius:6px}
+.btn-ghost{background:rgba(255,255,255,0.05);color:var(--muted);border:1px solid var(--border)}
+.btn-ghost:hover{background:rgba(255,255,255,0.1);color:var(--text)}
+.btn-danger{background:rgba(239,68,68,0.15);color:var(--error);border:1px solid rgba(239,68,68,0.3)}
+
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
+.chip{background:rgba(99,102,241,0.1);border:1px solid rgba(99,102,241,0.2);border-radius:20px;padding:5px 14px;font-size:0.75rem;color:#818cf8;cursor:pointer;transition:all 0.15s;white-space:nowrap}
+.chip:hover{background:rgba(99,102,241,0.2);border-color:var(--accent)}
+.chip.active{background:var(--accent);color:#fff;border-color:var(--accent)}
+
+.emotion-grid{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;margin-top:10px}
+@media(max-width:768px){.emotion-grid{grid-template-columns:repeat(3,1fr)}}
+.emotion-btn{background:rgba(255,255,255,0.03);border:1px solid var(--border);border-radius:8px;padding:8px 6px;text-align:center;cursor:pointer;transition:all 0.15s;font-size:0.75rem}
+.emotion-btn:hover{border-color:var(--accent);background:rgba(99,102,241,0.1)}
+.emotion-btn.active{border-color:var(--accent);background:rgba(99,102,241,0.15);color:#818cf8}
+.emotion-btn .emoji{font-size:1.2rem;display:block;margin-bottom:3px}
+.emotion-btn .name{font-weight:600}
+
+.player-section{margin-top:14px}
+.player-section audio{width:100%;border-radius:8px;margin-top:8px}
+.status-msg{color:var(--muted);font-size:0.85rem;padding:8px 0;display:flex;align-items:center;gap:8px}
+.status-msg.error{color:var(--error)}
+.status-msg.success{color:var(--success)}
+
+.meta-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px;margin-top:14px}
+.meta-item{background:var(--bg);border-radius:8px;padding:10px;border:1px solid var(--border)}
+.meta-item .label{font-size:0.6rem;color:var(--muted);text-transform:uppercase;letter-spacing:0.5px;margin-bottom:2px}
+.meta-item .val{font-size:1rem;color:#818cf8;font-weight:700;font-family:'Cascadia Code','Fira Code',monospace}
+
+.script-detect{margin-top:10px;padding:10px;background:var(--bg);border-radius:8px;border:1px solid var(--border);font-size:0.8rem;color:var(--muted)}
+.script-detect .detected{color:var(--accent);font-weight:600}
+
+.stream-chunks{max-height:200px;overflow-y:auto;margin-top:10px;border:1px solid var(--border);border-radius:8px}
+.stream-chunk{display:flex;align-items:center;gap:8px;padding:6px 10px;font-size:0.78rem;border-bottom:1px solid rgba(255,255,255,0.03)}
+.stream-chunk:last-child{border:none}
+.stream-chunk .idx{color:var(--accent);font-weight:700;width:24px}
+.stream-chunk .txt{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text)}
+.stream-chunk .dur{color:var(--success);font-family:monospace;font-size:0.72rem}
+
+.log-box{background:#000;border-radius:8px;padding:12px;max-height:300px;overflow-y:auto;font-family:'Cascadia Code','Fira Code',monospace;font-size:0.75rem;line-height:1.8;color:#9ca3af;border:1px solid var(--border)}
+.log-box .log-entry{border-bottom:1px solid rgba(255,255,255,0.03);padding:2px 0}
+.log-box .log-entry.error{color:var(--error)}
+.log-box .log-entry.success{color:var(--success)}
+.log-box .log-entry.info{color:var(--blue)}
+
+.waveform-canvas{width:100%;height:70px;background:var(--bg);border-radius:8px;border:1px solid var(--border);margin-top:8px}
+
+.full-width{grid-column:1/-1}
+</style>
+</head>
+<body>
+
+<div class="header">
+  <h1>🔊 TTS Engine — Offline Piper</h1>
+  <div class="badge"><span class="dot"></span><span id="serverStatus">Connecting...</span></div>
+</div>
+
+<div class="tabs">
+  <button class="tab active" onclick="switchTab('realtime')">🎙️ Real-time</button>
+  <button class="tab" onclick="switchTab('api')">📡 API Test</button>
+  <button class="tab" onclick="switchTab('streaming')">🔄 WebSocket Stream</button>
+  <button class="tab" onclick="switchTab('languages')">🌏 All Languages</button>
+  <button class="tab" onclick="switchTab('logs')">📋 Logs</button>
+</div>
+
+<!-- ==================== REAL-TIME TAB ==================== -->
+<div id="panel-realtime" class="panel active">
+  <div class="main-grid">
+    <div class="card">
+      <h2>⌨️ Type & Speak</h2>
+      <textarea id="rtText" placeholder="Type anything here... try Hindi, Telugu, or romanized text like 'kya bhai kya haal chaal'&#10;&#10;अरे भाई, आज मौसम कैसा है? बाहर तो बहुत गर्मी लग रही है।"></textarea>
+      <div id="scriptDetect" class="script-detect">Script: <span class="detected">—</span></div>
+      <div class="form-row">
+        <div class="form-group">
+          <label>Language</label>
+          <select id="rtLang">
+            <option value="hi">🇮🇳 Hindi</option>
+            <option value="en" selected>🇺🇸 English</option>
+            <option value="en-IN">🇮🇳 English (Indian)</option>
+            <option value="bn">🇮🇳 Bengali</option>
+            <option value="ta">🇮🇳 Tamil</option>
+            <option value="te">🇮🇳 Telugu</option>
+            <option value="kn">🇮🇳 Kannada</option>
+            <option value="mr">🇮🇳 Marathi</option>
+            <option value="gu">🇮🇳 Gujarati</option>
+            <option value="pa">🇮🇳 Panjabi</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label>Voice</label>
+          <select id="rtVoice">
+            <option value="">Auto (by language)</option>
+            <option value="en_US-lessac-medium">Lessac (EN Female)</option>
+            <option value="en_US-ryan-medium">Ryan (EN Male)</option>
+            <option value="hi_IN-pratham-medium">Pratham (HI Male)</option>
+            <option value="hi_IN-priyamvada-medium">Priyamvada (HI Female)</option>
+            <option value="hi_IN-rohan-medium">Rohan (HI Male Alt)</option>
+            <option value="te_IN-maya-medium">Maya (TE Female)</option>
+            <option value="te_IN-venkatesh-medium">Venkatesh (TE Male)</option>
+            <option value="ne_NP-google-medium">Nepali Google (NE/MR/GU)</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label>Emotion</label>
+          <select id="rtEmotion">
+            <option value="neutral">😐 Neutral</option>
+            <option value="happy">😊 Happy</option>
+            <option value="sad">😢 Sad</option>
+            <option value="angry">😠 Angry</option>
+            <option value="excited">🤩 Excited</option>
+            <option value="calm">😌 Calm</option>
+            <option value="professional">💼 Professional</option>
+            <option value="storytelling">📖 Storytelling</option>
+            <option value="empathetic">🤗 Empathetic</option>
+            <option value="urgent">⚡ Urgent</option>
+          </select>
+        </div>
+      </div>
+      <div style="margin-top:14px;display:flex;gap:10px">
+        <button class="btn btn-primary" id="rtSpeak" onclick="speakRealtime()">🔊 Speak</button>
+        <button class="btn btn-ghost" onclick="clearRealtime()">Clear</button>
+      </div>
+
+      <h2 style="margin-top:20px">📝 Quick Test Phrases</h2>
+      <div class="chips">
+        <span class="chip" onclick="setTestPhrase('hi','नमस्ते, मेरा नाम प्रथम है। आज मौसम बहुत अच्छा है।')">Hindi</span>
+        <span class="chip" onclick="setTestPhrase('en','Hello! Welcome to our offline text to speech engine powered by Piper.')">English</span>
+        <span class="chip" onclick="setTestPhrase('te','నమస్కారం, నేను తెలుగులో మాట్లాడుతున్నాను.')">Telugu</span>
+        <span class="chip" onclick="setTestPhrase('bn','নমস্কার, আমি বাংলায় কথা বলছি।')">Bengali</span>
+        <span class="chip" onclick="setTestPhrase('ta','வணக்கம், நான் தமிழில் பேசுகிறேன்.')">Tamil</span>
+        <span class="chip" onclick="setTestPhrase('kn','ನಮಸ್ಕಾರ, ನಾನು ಕನ್ನಡದಲ್ಲಿ ಮಾತನಾಡುತ್ತಿದ್ದೇನೆ.')">Kannada</span>
+        <span class="chip" onclick="setTestPhrase('mr','नमस्कार, मी मराठीत बोलत आहे.')">Marathi</span>
+        <span class="chip" onclick="setTestPhrase('gu','નમસ્તે, હું ગુજરાતીમાં વાત કરું છું.')">Gujarati</span>
+        <span class="chip" onclick="setTestPhrase('pa','ਸਤ ਸ੍ਰੀ ਅਕਾਲ, ਮੈਂ ਪੰਜਾਬੀ ਵਿੱਚ ਬੋਲ ਰਿਹਾ ਹਾਂ।')">Panjabi</span>
+        <span class="chip" onclick="setTestPhrase('hi','kya bhai kya haal chaal, aaj bahut maza aa raha hai')">Hinglish (Romanized)</span>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>🔊 Output</h2>
+      <div id="rtStatus" class="status-msg">Ready — type text and click Speak</div>
+      <div class="player-section">
+        <audio id="rtAudio" controls style="display:none"></audio>
+      </div>
+      <canvas id="rtWaveform" class="waveform-canvas" style="display:none"></canvas>
+      <div id="rtMeta" class="meta-grid" style="display:none">
+        <div class="meta-item"><div class="label">Latency</div><div class="val" id="metaLatency">—</div></div>
+        <div class="meta-item"><div class="label">Model Time</div><div class="val" id="metaModelTime">—</div></div>
+        <div class="meta-item"><div class="label">Sample Rate</div><div class="val" id="metaSR">—</div></div>
+        <div class="meta-item"><div class="label">Samples</div><div class="val" id="metaSamples">—</div></div>
+        <div class="meta-item"><div class="label">Duration</div><div class="val" id="metaDuration">—</div></div>
+        <div class="meta-item"><div class="label">Backend</div><div class="val">Piper</div></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ==================== API TEST TAB ==================== -->
+<div id="panel-api" class="panel">
+  <div class="main-grid">
+    <div class="card">
+      <h2>📡 HTTP API Test</h2>
+      <textarea id="apiText" placeholder="Enter text for API synthesis...">Hello, this is a test of the offline Piper TTS engine.</textarea>
+      <div class="form-row">
+        <div class="form-group">
+          <label>Language</label>
+          <select id="apiLang">
+            <option value="hi">Hindi</option>
+            <option value="en" selected>English</option>
+            <option value="en-IN">English (Indian)</option>
+            <option value="bn">Bengali</option>
+            <option value="ta">Tamil</option>
+            <option value="te">Telugu</option>
+            <option value="kn">Kannada</option>
+            <option value="mr">Marathi</option>
+            <option value="gu">Gujarati</option>
+            <option value="pa">Panjabi</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label>Voice Override</label>
+          <input type="text" id="apiVoice" placeholder="e.g. hi_IN-pratham-medium">
+        </div>
+        <div class="form-group">
+          <label>Emotion</label>
+          <select id="apiEmotion">
+            <option value="neutral">Neutral</option>
+            <option value="happy">Happy</option>
+            <option value="sad">Sad</option>
+            <option value="angry">Angry</option>
+            <option value="excited">Excited</option>
+            <option value="calm">Calm</option>
+            <option value="professional">Professional</option>
+            <option value="storytelling">Storytelling</option>
+            <option value="empathetic">Empathetic</option>
+            <option value="urgent">Urgent</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label>Sample Rate</label>
+          <select id="apiSR">
+            <option value="22050" selected>22050</option>
+            <option value="16000">16000</option>
+            <option value="24000">24000</option>
+            <option value="48000">48000</option>
+          </select>
+        </div>
+      </div>
+      <div style="margin-top:14px;display:flex;gap:10px">
+        <button class="btn btn-primary" id="apiSynth" onclick="apiSynthesize()">🔊 Synthesize</button>
+        <button class="btn btn-ghost" onclick="fetchVoices()">📋 List Voices</button>
+        <button class="btn btn-ghost" onclick="fetchHealth()">❤️ Health</button>
+        <button class="btn btn-ghost" onclick="fetchStatus()">📊 Status</button>
+      </div>
+    </div>
+    <div class="card">
+      <h2>📋 API Response</h2>
+      <div id="apiStatus" class="status-msg">Ready</div>
+      <audio id="apiAudio" controls style="display:none;width:100%;margin-top:8px"></audio>
+      <div id="apiResponse" class="log-box" style="margin-top:10px;min-height:200px"></div>
+    </div>
+  </div>
+</div>
+
+<!-- ==================== WEBSOCKET STREAMING TAB ==================== -->
+<div id="panel-streaming" class="panel">
+  <div class="main-grid">
+    <div class="card">
+      <h2>🔄 WebSocket Streaming</h2>
+      <textarea id="wsText" placeholder="Enter text for streaming synthesis...&#10;&#10;अरे भाई, आज मौसम कैसा है? बाहर तो बहुत गर्मी लग रही है। चलो कहीं घूमने चलते हैं।"></textarea>
+      <div class="form-row">
+        <div class="form-group">
+          <label>Language</label>
+          <select id="wsLang">
+            <option value="hi" selected>Hindi</option>
+            <option value="en">English</option>
+            <option value="en-IN">English (Indian)</option>
+            <option value="bn">Bengali</option>
+            <option value="ta">Tamil</option>
+            <option value="te">Telugu</option>
+            <option value="kn">Kannada</option>
+            <option value="mr">Marathi</option>
+            <option value="gu">Gujarati</option>
+            <option value="pa">Panjabi</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label>Voice</label>
+          <select id="wsVoice">
+            <option value="">Auto</option>
+            <option value="en_US-lessac-medium">Lessac (EN)</option>
+            <option value="en_US-ryan-medium">Ryan (EN)</option>
+            <option value="hi_IN-pratham-medium">Pratham (HI)</option>
+            <option value="hi_IN-priyamvada-medium">Priyamvada (HI)</option>
+            <option value="te_IN-maya-medium">Maya (TE)</option>
+            <option value="te_IN-venkatesh-medium">Venkatesh (TE)</option>
+            <option value="ne_NP-google-medium">Nepali Google</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label>Emotion</label>
+          <select id="wsEmotion">
+            <option value="neutral">Neutral</option>
+            <option value="happy">Happy</option>
+            <option value="sad">Sad</option>
+            <option value="angry">Angry</option>
+            <option value="excited">Excited</option>
+            <option value="calm">Calm</option>
+          </select>
+        </div>
+      </div>
+      <div style="margin-top:14px;display:flex;gap:10px">
+        <button class="btn btn-primary" id="wsStream" onclick="wsStream()">🔄 Stream</button>
+        <button class="btn btn-ghost" id="wsConnect" onclick="wsConnect()">🔌 Connect WS</button>
+        <span id="wsState" style="color:var(--muted);font-size:0.8rem;padding:10px">Disconnected</span>
+      </div>
+    </div>
+    <div class="card">
+      <h2>📊 Stream Output</h2>
+      <div id="wsStatus" class="status-msg">Connect to WebSocket first</div>
+      <audio id="wsAudio" controls style="display:none;width:100%;margin-top:8px"></audio>
+      <div id="wsChunks" class="stream-chunks" style="display:none"></div>
+      <div id="wsMeta" class="meta-grid" style="display:none">
+        <div class="meta-item"><div class="label">Chunks</div><div class="val" id="wsChunkCount">0</div></div>
+        <div class="meta-item"><div class="label">Total Time</div><div class="val" id="wsTotalTime">—</div></div>
+        <div class="meta-item"><div class="label">Status</div><div class="val" id="wsStreamStatus">—</div></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ==================== ALL LANGUAGES TAB ==================== -->
+<div id="panel-languages" class="panel">
+  <h2 style="color:var(--muted);margin-bottom:16px;font-size:0.95rem">🌏 TEST ALL 9 LANGUAGES (OFFLINE)</h2>
+  <div id="langGrid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:16px"></div>
+</div>
+
+<!-- ==================== LOGS TAB ==================== -->
+<div id="panel-logs" class="panel">
+  <div class="card full-width">
+    <h2>📋 System Logs</h2>
+    <div style="margin-bottom:10px">
+      <button class="btn btn-sm btn-ghost" onclick="clearLogs()">Clear</button>
+      <button class="btn btn-sm btn-ghost" onclick="fetchHealth()">Health Check</button>
+      <button class="btn btn-sm btn-ghost" onclick="fetchStatus()">Server Status</button>
+      <button class="btn btn-sm btn-ghost" onclick="fetchVoices()">List Voices</button>
+    </div>
+    <div id="logBox" class="log-box" style="min-height:400px"></div>
+  </div>
+</div>
+
+<script>
+const HTTP_BASE = `http://${location.hostname}:8081`;
+const WS_URL = `ws://${location.hostname}:8080/ws`;
+let ws = null;
+let wsAudioQueue = [];
+let wsCtx = null;
+
+// ======== TAB SWITCHING ========
+function switchTab(name) {
+  document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+  document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+  event.target.classList.add('active');
+  document.getElementById('panel-' + name).classList.add('active');
+  if (name === 'languages') buildLanguageGrid();
+}
+
+// ======== LOGGING ========
+function log(msg, type = '') {
+  const box = document.getElementById('logBox');
+  const ts = new Date().toLocaleTimeString();
+  const div = document.createElement('div');
+  div.className = 'log-entry ' + type;
+  div.textContent = `[${ts}] ${msg}`;
+  box.appendChild(div);
+  box.scrollTop = box.scrollHeight;
+}
+function clearLogs() { document.getElementById('logBox').innerHTML = ''; }
+
+// ======== SCRIPT DETECTION ========
+function detectScript(text) {
+  const scripts = {
+    'Devanagari (Hindi/Marathi)': /[\u0900-\u097F]/,
+    'Bengali': /[\u0980-\u09FF]/,
+    'Tamil': /[\u0B80-\u0BFF]/,
+    'Telugu': /[\u0C00-\u0C7F]/,
+    'Kannada': /[\u0C80-\u0CFF]/,
+    'Gujarati': /[\u0A80-\u0AFF]/,
+    'Gurmukhi (Panjabi)': /[\u0A00-\u0A7F]/,
+    'Latin (English/Romanized)': /[a-zA-Z]/,
+  };
+  const found = [];
+  for (const [name, re] of Object.entries(scripts)) {
+    if (re.test(text)) found.push(name);
+  }
+  return found.length ? found.join(', ') : 'None detected';
+}
+
+document.getElementById('rtText').addEventListener('input', function() {
+  const det = detectScript(this.value);
+  document.querySelector('#scriptDetect .detected').textContent = det;
+});
+
+// ======== REAL-TIME SPEAK ========
+async function speakRealtime() {
+  const text = document.getElementById('rtText').value.trim();
+  if (!text) { setStatus('rtStatus', 'Please enter text', 'error'); return; }
+
+  const lang = document.getElementById('rtLang').value;
+  const voice = document.getElementById('rtVoice').value;
+  const emotion = document.getElementById('rtEmotion').value;
+
+  setStatus('rtStatus', '⏳ Synthesizing with Piper (offline)...', '');
+  document.getElementById('rtSpeak').disabled = true;
+  const startTime = performance.now();
+
+  try {
+    const body = { text, language: lang, output_format: 'wav', sample_rate: 22050 };
+    if (voice) body.voice_id = voice;
+    if (emotion !== 'neutral') body.emotion = { label: emotion };
+
+    const res = await fetch(`${HTTP_BASE}/v1/synthesize`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    });
+
+    if (!res.ok) {
+      const err = await res.text();
+      throw new Error(err);
+    }
+
+    const latency = performance.now() - startTime;
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+
+    const audio = document.getElementById('rtAudio');
+    audio.src = url;
+    audio.style.display = 'block';
+    audio.play();
+
+    // Show metadata
+    document.getElementById('rtMeta').style.display = 'grid';
+    document.getElementById('metaLatency').textContent = Math.round(latency) + 'ms';
+    document.getElementById('metaModelTime').textContent = res.headers.get('X-Latency-Ms') + 'ms' || '—';
+    document.getElementById('metaSR').textContent = '22050';
+    document.getElementById('metaSamples').textContent = Math.round(blob.size / 2);
+    document.getElementById('metaDuration').textContent = (blob.size / 2 / 22050).toFixed(1) + 's';
+
+    // Draw waveform
+    const canvas = document.getElementById('rtWaveform');
+    canvas.style.display = 'block';
+    drawWaveform(canvas, await blob.arrayBuffer());
+
+    setStatus('rtStatus', `✅ Done in ${Math.round(latency)}ms — ${(blob.size/1024).toFixed(1)}KB`, 'success');
+    log(`Realtime: ${lang} "${text.substring(0,50)}..." → ${Math.round(latency)}ms`, 'success');
+
+  } catch (e) {
+    setStatus('rtStatus', '❌ ' + e.message, 'error');
+    log('Realtime error: ' + e.message, 'error');
+  } finally {
+    document.getElementById('rtSpeak').disabled = false;
+  }
+}
+
+function clearRealtime() {
+  document.getElementById('rtText').value = '';
+  document.getElementById('rtAudio').style.display = 'none';
+  document.getElementById('rtWaveform').style.display = 'none';
+  document.getElementById('rtMeta').style.display = 'none';
+  setStatus('rtStatus', 'Ready — type text and click Speak', '');
+  document.querySelector('#scriptDetect .detected').textContent = '—';
+}
+
+function setTestPhrase(lang, text) {
+  document.getElementById('rtText').value = text;
+  document.getElementById('rtLang').value = lang;
+  document.querySelector('#scriptDetect .detected').textContent = detectScript(text);
+}
+
+// ======== API TAB ========
+async function apiSynthesize() {
+  const text = document.getElementById('apiText').value.trim();
+  if (!text) return;
+
+  setStatus('apiStatus', '⏳ Calling /v1/synthesize...', '');
+  document.getElementById('apiSynth').disabled = true;
+
+  try {
+    const body = {
+      text,
+      language: document.getElementById('apiLang').value,
+      output_format: 'wav',
+      sample_rate: parseInt(document.getElementById('apiSR').value),
+    };
+    const voice = document.getElementById('apiVoice').value.trim();
+    if (voice) body.voice_id = voice;
+    const emotion = document.getElementById('apiEmotion').value;
+    if (emotion !== 'neutral') body.emotion = { label: emotion };
+
+    const start = performance.now();
+    const res = await fetch(`${HTTP_BASE}/v1/synthesize`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    });
+
+    const latency = performance.now() - start;
+
+    if (!res.ok) {
+      const errText = await res.text();
+      document.getElementById('apiResponse').innerHTML = `<div class="log-entry error">HTTP ${res.status}: ${errText}</div>`;
+      setStatus('apiStatus', '❌ Failed', 'error');
+      return;
+    }
+
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const audio = document.getElementById('apiAudio');
+    audio.src = url;
+    audio.style.display = 'block';
+
+    const respInfo = {
+      status: res.status,
+      latency_ms: Math.round(latency),
+      content_type: res.headers.get('Content-Type'),
+      request_id: res.headers.get('X-Request-ID'),
+      size_bytes: blob.size,
+      request: body,
+    };
+    document.getElementById('apiResponse').innerHTML =
+      `<div class="log-entry success">Response:</div><pre style="color:var(--text);white-space:pre-wrap">${JSON.stringify(respInfo, null, 2)}</pre>`;
+    setStatus('apiStatus', `✅ ${Math.round(latency)}ms — ${(blob.size/1024).toFixed(1)}KB`, 'success');
+    log(`API synth: ${body.language} → ${Math.round(latency)}ms`, 'success');
+
+  } catch (e) {
+    document.getElementById('apiResponse').innerHTML = `<div class="log-entry error">${e.message}</div>`;
+    setStatus('apiStatus', '❌ ' + e.message, 'error');
+  } finally {
+    document.getElementById('apiSynth').disabled = false;
+  }
+}
+
+async function fetchVoices() {
+  try {
+    const res = await fetch(`${HTTP_BASE}/v1/voices`);
+    const data = await res.json();
+    document.getElementById('apiResponse').innerHTML =
+      `<pre style="color:var(--text);white-space:pre-wrap">${JSON.stringify(data, null, 2)}</pre>`;
+    log('Fetched voices list', 'info');
+  } catch (e) { log('Failed to fetch voices: ' + e.message, 'error'); }
+}
+
+async function fetchHealth() {
+  try {
+    const res = await fetch(`${HTTP_BASE}/health`);
+    const data = await res.json();
+    document.getElementById('apiResponse').innerHTML =
+      `<pre style="color:var(--text);white-space:pre-wrap">${JSON.stringify(data, null, 2)}</pre>`;
+    log('Health: ' + JSON.stringify(data), 'success');
+    document.getElementById('serverStatus').textContent = 'Online (Piper Offline)';
+  } catch (e) {
+    log('Health check failed: ' + e.message, 'error');
+    document.getElementById('serverStatus').textContent = 'Offline';
+  }
+}
+
+async function fetchStatus() {
+  try {
+    const res = await fetch(`${HTTP_BASE}/v1/status`);
+    const data = await res.json();
+    document.getElementById('apiResponse').innerHTML =
+      `<pre style="color:var(--text);white-space:pre-wrap">${JSON.stringify(data, null, 2)}</pre>`;
+    log('Status: ' + JSON.stringify(data), 'info');
+  } catch (e) { log('Failed to fetch status: ' + e.message, 'error'); }
+}
+
+// ======== WEBSOCKET STREAMING ========
+function wsConnect() {
+  if (ws && ws.readyState === WebSocket.OPEN) {
+    ws.close();
+    return;
+  }
+  try {
+    ws = new WebSocket(WS_URL);
+    document.getElementById('wsState').textContent = 'Connecting...';
+    document.getElementById('wsState').style.color = 'var(--warn)';
+
+    ws.onopen = () => {
+      document.getElementById('wsState').textContent = '🟢 Connected';
+      document.getElementById('wsState').style.color = 'var(--success)';
+      document.getElementById('wsConnect').textContent = '🔌 Disconnect';
+      setStatus('wsStatus', 'Connected to WebSocket — ready to stream', 'success');
+      log('WebSocket connected to ' + WS_URL, 'success');
+    };
+
+    ws.onclose = () => {
+      document.getElementById('wsState').textContent = '🔴 Disconnected';
+      document.getElementById('wsState').style.color = 'var(--error)';
+      document.getElementById('wsConnect').textContent = '🔌 Connect WS';
+      log('WebSocket disconnected', 'info');
+    };
+
+    ws.onerror = (e) => {
+      log('WebSocket error', 'error');
+      setStatus('wsStatus', '❌ WebSocket error', 'error');
+    };
+
+    ws.onmessage = (evt) => {
+      if (typeof evt.data === 'string') {
+        const msg = JSON.parse(evt.data);
+        handleWSMessage(msg);
+      } else {
+        // Binary audio data
+        handleWSAudio(evt.data);
+      }
+    };
+  } catch (e) {
+    log('WebSocket connection failed: ' + e.message, 'error');
+  }
+}
+
+let wsStartTime = 0;
+let wsChunkCount = 0;
+let wsAudioBlobs = [];
+
+function wsStream() {
+  if (!ws || ws.readyState !== WebSocket.OPEN) {
+    wsConnect();
+    setTimeout(wsStream, 1000);
+    return;
+  }
+
+  const text = document.getElementById('wsText').value.trim();
+  if (!text) return;
+
+  wsChunkCount = 0;
+  wsAudioBlobs = [];
+  wsStartTime = performance.now();
+  document.getElementById('wsChunks').style.display = 'block';
+  document.getElementById('wsChunks').innerHTML = '';
+  document.getElementById('wsMeta').style.display = 'grid';
+  document.getElementById('wsChunkCount').textContent = '0';
+  setStatus('wsStatus', '⏳ Streaming...', '');
+
+  const req = {
+    type: 'synthesize',
+    text: text,
+    language: document.getElementById('wsLang').value,
+    voice_id: document.getElementById('wsVoice').value,
+    streaming: true,
+    emotion: { label: document.getElementById('wsEmotion').value }
+  };
+
+  ws.send(JSON.stringify(req));
+  log('WS stream request: ' + text.substring(0, 60), 'info');
+}
+
+function handleWSMessage(msg) {
+  if (msg.type === 'audio_chunk') {
+    wsChunkCount++;
+    document.getElementById('wsChunkCount').textContent = wsChunkCount;
+    const chunks = document.getElementById('wsChunks');
+    const div = document.createElement('div');
+    div.className = 'stream-chunk';
+    div.innerHTML = `<span class="idx">#${msg.seq_num}</span><span class="txt">Chunk ${msg.seq_num}${msg.is_final ? ' (final)' : ''}</span><span class="dur">${msg.sample_rate}Hz</span>`;
+    chunks.appendChild(div);
+    chunks.scrollTop = chunks.scrollHeight;
+    if (msg.is_final) {
+      setStatus('wsStatus', `✅ Stream complete — ${wsChunkCount} chunks`, 'success');
+    }
+  } else if (msg.type === 'synthesis_complete') {
+    const elapsed = performance.now() - wsStartTime;
+    document.getElementById('wsTotalTime').textContent = Math.round(elapsed) + 'ms';
+    document.getElementById('wsStreamStatus').textContent = msg.fallback ? 'Fallback' : 'Streamed';
+    log(`WS stream complete: ${msg.chunks} chunks in ${msg.latency_ms}ms`, 'success');
+  } else if (msg.type === 'error') {
+    setStatus('wsStatus', '❌ ' + msg.error, 'error');
+    log('WS error: ' + msg.error, 'error');
+  }
+}
+
+function handleWSAudio(blobData) {
+  wsAudioBlobs.push(blobData);
+  const blob = new Blob(wsAudioBlobs, { type: 'audio/wav' });
+  const url = URL.createObjectURL(blob);
+  const audio = document.getElementById('wsAudio');
+  audio.src = url;
+  audio.style.display = 'block';
+}
+
+// ======== ALL LANGUAGES TAB ========
+const LANG_TESTS = [
+  { code: 'hi', name: 'Hindi', flag: '🇮🇳', text: 'नमस्ते, मेरा नाम प्रथम है। आज मौसम बहुत अच्छा है, बाहर धूप खिली हुई है।', script: 'Devanagari' },
+  { code: 'en', name: 'English', flag: '🇺🇸', text: 'Hello! Welcome to our fully offline text-to-speech engine. This is powered by Piper with no internet required.', script: 'Latin' },
+  { code: 'en-IN', name: 'English (Indian)', flag: '🇮🇳', text: 'Good morning! I am speaking in Indian English accent. The weather today is quite pleasant.', script: 'Latin' },
+  { code: 'bn', name: 'Bengali', flag: '🇮🇳', text: 'নমস্কার, আমি বাংলায় কথা বলছি। আজ আবহাওয়া খুব সুন্দর।', script: 'Bengali' },
+  { code: 'ta', name: 'Tamil', flag: '🇮🇳', text: 'வணக்கம், நான் தமிழில் பேசுகிறேன். இன்று வானிலை மிகவும் நன்றாக உள்ளது.', script: 'Tamil' },
+  { code: 'te', name: 'Telugu', flag: '🇮🇳', text: 'నమస్కారం, నేను తెలుగులో మాట్లాడుతున్నాను. ఈ రోజు వాతావరణం చాలా బాగుంది.', script: 'Telugu' },
+  { code: 'kn', name: 'Kannada', flag: '🇮🇳', text: 'ನಮಸ್ಕಾರ, ನಾನು ಕನ್ನಡದಲ್ಲಿ ಮಾತನಾಡುತ್ತಿದ್ದೇನೆ. ಇವತ್ತು ಹವಾಮಾನ ತುಂಬಾ ಚೆನ್ನಾಗಿದೆ.', script: 'Kannada' },
+  { code: 'mr', name: 'Marathi', flag: '🇮🇳', text: 'नमस्कार, मी मराठीत बोलत आहे. आज हवामान खूप छान आहे.', script: 'Devanagari' },
+  { code: 'gu', name: 'Gujarati', flag: '🇮🇳', text: 'નમસ્તે, હું ગુજરાતીમાં વાત કરું છું. આજે હવામાન ખૂબ સારું છે.', script: 'Gujarati' },
+  { code: 'pa', name: 'Panjabi', flag: '🇮🇳', text: 'ਸਤ ਸ੍ਰੀ ਅਕਾਲ, ਮੈਂ ਪੰਜਾਬੀ ਵਿੱਚ ਬੋਲ ਰਿਹਾ ਹਾਂ। ਅੱਜ ਮੌਸਮ ਬਹੁਤ ਵਧੀਆ ਹੈ।', script: 'Gurmukhi' },
+];
+
+function buildLanguageGrid() {
+  const grid = document.getElementById('langGrid');
+  grid.innerHTML = '';
+  LANG_TESTS.forEach((lt, idx) => {
+    grid.innerHTML += `
+    <div class="card" id="langCard${idx}">
+      <h2>${lt.flag} ${lt.name} (${lt.code}) — <span style="color:var(--accent);font-size:0.75rem">${lt.script}</span></h2>
+      <div style="font-size:0.88rem;color:var(--text);margin-bottom:10px;line-height:1.5">${lt.text}</div>
+      <div style="display:flex;gap:8px;align-items:center">
+        <button class="btn btn-primary btn-sm" onclick="testLanguage(${idx})">🔊 Test</button>
+        <span id="langStatus${idx}" class="status-msg" style="font-size:0.78rem">Ready</span>
+      </div>
+      <audio id="langAudio${idx}" controls style="display:none;width:100%;margin-top:8px"></audio>
+    </div>`;
+  });
+}
+
+async function testLanguage(idx) {
+  const lt = LANG_TESTS[idx];
+  const statusEl = document.getElementById('langStatus' + idx);
+  statusEl.textContent = '⏳ Synthesizing...';
+  statusEl.className = 'status-msg';
+
+  try {
+    const start = performance.now();
+    const res = await fetch(`${HTTP_BASE}/v1/synthesize`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: lt.text, language: lt.code, output_format: 'wav', sample_rate: 22050 })
+    });
+
+    if (!res.ok) throw new Error(await res.text());
+
+    const latency = performance.now() - start;
+    const blob = await res.blob();
+    const audio = document.getElementById('langAudio' + idx);
+    audio.src = URL.createObjectURL(blob);
+    audio.style.display = 'block';
+    audio.play();
+
+    statusEl.textContent = `✅ ${Math.round(latency)}ms — ${(blob.size/1024).toFixed(1)}KB`;
+    statusEl.className = 'status-msg success';
+    log(`Language test [${lt.code}] ${lt.name}: ${Math.round(latency)}ms`, 'success');
+  } catch (e) {
+    statusEl.textContent = '❌ ' + e.message;
+    statusEl.className = 'status-msg error';
+    log(`Language test [${lt.code}] FAILED: ${e.message}`, 'error');
+  }
+}
+
+// ======== UTILITIES ========
+function setStatus(id, msg, type) {
+  const el = document.getElementById(id);
+  el.textContent = msg;
+  el.className = 'status-msg ' + (type || '');
+}
+
+function drawWaveform(canvas, arrayBuf) {
+  const ctx = canvas.getContext('2d');
+  const w = canvas.width = canvas.offsetWidth * 2;
+  const h = canvas.height = canvas.offsetHeight * 2;
+  ctx.clearRect(0, 0, w, h);
+
+  // Parse WAV and draw
+  const view = new DataView(arrayBuf);
+  let dataOffset = 44;
+  // Find data chunk
+  for (let i = 12; i < view.byteLength - 8; i++) {
+    if (view.getUint32(i, false) === 0x64617461) { // "data"
+      dataOffset = i + 8;
+      break;
+    }
+  }
+
+  const numSamples = (arrayBuf.byteLength - dataOffset) / 2;
+  const step = Math.max(1, Math.floor(numSamples / w));
+
+  ctx.strokeStyle = '#6366f1';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  const mid = h / 2;
+  for (let x = 0; x < w; x++) {
+    const sampleIdx = Math.floor(x * numSamples / w);
+    const byteOffset = dataOffset + sampleIdx * 2;
+    if (byteOffset + 2 > arrayBuf.byteLength) break;
+    const sample = view.getInt16(byteOffset, true) / 32768;
+    const y = mid + sample * mid * 0.9;
+    if (x === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  }
+  ctx.stroke();
+}
+
+// ======== INIT ========
+window.addEventListener('load', () => {
+  fetchHealth();
+  log('TTS Engine UI loaded — Offline Piper backend', 'info');
+  log('No internet dependency — fully offline TTS', 'info');
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,228 @@
+syntax = "proto3";
+
+package ttsengine.v1;
+
+option go_package = "github.com/tts-engine/tts-engine/api/proto/ttsengine/v1";
+
+// TTSService provides text-to-speech synthesis.
+service TTSService {
+  // Synthesize generates audio from text (unary - returns full audio).
+  rpc Synthesize(SynthesizeRequest) returns (SynthesizeResponse);
+
+  // SynthesizeStream generates audio from text (server streaming).
+  rpc SynthesizeStream(SynthesizeRequest) returns (stream AudioChunk);
+
+  // GetStatus returns the service health and model status.
+  rpc GetStatus(StatusRequest) returns (StatusResponse);
+}
+
+// VoiceService manages voice embeddings.
+service VoiceService {
+  // IngestVoice processes audio to create a voice embedding.
+  rpc IngestVoice(IngestVoiceRequest) returns (IngestVoiceResponse);
+
+  // ListVoices returns all registered voice profiles.
+  rpc ListVoices(ListVoicesRequest) returns (ListVoicesResponse);
+
+  // DeleteVoice removes a voice embedding.
+  rpc DeleteVoice(DeleteVoiceRequest) returns (DeleteVoiceResponse);
+
+  // GetVoice returns details about a specific voice.
+  rpc GetVoice(GetVoiceRequest) returns (VoiceProfile);
+}
+
+// SynthesizeRequest contains TTS synthesis parameters.
+message SynthesizeRequest {
+  // The text to synthesize.
+  string text = 1;
+
+  // Language code (e.g., "en_US", "hi_IN").
+  string language = 2;
+
+  // Voice ID for custom voice (optional).
+  string voice_id = 3;
+
+  // Output sample rate in Hz.
+  int32 sample_rate = 4;
+
+  // Output format: "pcm", "wav", "mp3".
+  string output_format = 5;
+
+  // Emotion/prosody controls.
+  EmotionParams emotion = 6;
+
+  // Enable RTP output simultaneously.
+  RTPConfig rtp_config = 7;
+
+  // Request correlation ID.
+  string request_id = 8;
+}
+
+// EmotionParams controls speech emotion and prosody.
+message EmotionParams {
+  // Emotion label: "neutral", "happy", "sad", "angry", "excited".
+  string label = 1;
+
+  // Pitch adjustment: -1.0 to 1.0.
+  float pitch = 2;
+
+  // Speed adjustment: 0.5 to 2.0 (1.0 = normal).
+  float speed = 3;
+
+  // Energy adjustment: -1.0 to 1.0.
+  float energy = 4;
+}
+
+// RTPConfig configures RTP output.
+message RTPConfig {
+  // Enable RTP streaming.
+  bool enabled = 1;
+
+  // RTP target address (host:port).
+  string target_addr = 2;
+
+  // RTP payload type (default: 0 = PCMU).
+  uint32 payload_type = 3;
+
+  // SSRC (0 = auto-generate).
+  uint32 ssrc = 4;
+}
+
+// SynthesizeResponse contains the full synthesized audio.
+message SynthesizeResponse {
+  // Audio data (format depends on output_format).
+  bytes audio_data = 1;
+
+  // Sample rate of the audio.
+  int32 sample_rate = 2;
+
+  // Duration of the audio in milliseconds.
+  int32 duration_ms = 3;
+
+  // Processing latency in milliseconds.
+  int32 latency_ms = 4;
+
+  // Model inference time in milliseconds.
+  int32 model_time_ms = 5;
+
+  // Request ID echo.
+  string request_id = 6;
+}
+
+// AudioChunk is a streaming audio chunk.
+message AudioChunk {
+  // Audio sample data (PCM float32 or encoded).
+  bytes audio_data = 1;
+
+  // Sequence number.
+  uint32 seq_num = 2;
+
+  // Timestamp in nanoseconds.
+  int64 timestamp = 3;
+
+  // Sample rate.
+  int32 sample_rate = 4;
+
+  // Whether this is the final chunk.
+  bool is_final = 5;
+
+  // Request ID.
+  string request_id = 6;
+}
+
+// IngestVoiceRequest contains voice ingestion parameters.
+message IngestVoiceRequest {
+  // Unique identifier for the voice.
+  string voice_id = 1;
+
+  // Audio data (WAV format, 16kHz+, mono).
+  bytes audio_data = 2;
+
+  // Consent acknowledgment (must be true).
+  bool consent_given = 3;
+}
+
+// IngestVoiceResponse contains ingestion results.
+message IngestVoiceResponse {
+  // Voice ID.
+  string voice_id = 1;
+
+  // Embedding dimensionality.
+  int32 embedding_dim = 2;
+
+  // Audio duration in seconds.
+  float audio_duration_sec = 3;
+
+  // Measured SNR in dB.
+  float snr_db = 4;
+
+  // Success status.
+  bool success = 5;
+
+  // Error message (if any).
+  string error = 6;
+}
+
+// ListVoicesRequest is empty (returns all voices).
+message ListVoicesRequest {}
+
+// ListVoicesResponse contains all registered voices.
+message ListVoicesResponse {
+  repeated VoiceProfile voices = 1;
+}
+
+// DeleteVoiceRequest specifies which voice to delete.
+message DeleteVoiceRequest {
+  string voice_id = 1;
+}
+
+// DeleteVoiceResponse confirms deletion.
+message DeleteVoiceResponse {
+  bool success = 1;
+  string message = 2;
+}
+
+// GetVoiceRequest specifies which voice to retrieve.
+message GetVoiceRequest {
+  string voice_id = 1;
+}
+
+// VoiceProfile contains voice metadata (no embedding data).
+message VoiceProfile {
+  string voice_id = 1;
+  int32 embedding_dim = 2;
+  float audio_duration_sec = 3;
+  float snr_db = 4;
+  string created_at = 5;
+  bool consent_given = 6;
+}
+
+// StatusRequest is empty.
+message StatusRequest {}
+
+// StatusResponse contains service health information.
+message StatusResponse {
+  string status = 1;       // "healthy", "degraded", "unhealthy"
+  string version = 2;
+  int32 models_loaded = 3;
+  repeated ModelInfo models = 4;
+  int64 uptime_seconds = 5;
+  ResourceUsage resources = 6;
+}
+
+// ModelInfo describes a loaded model.
+message ModelInfo {
+  string name = 1;
+  string language = 2;
+  int32 sample_rate = 3;
+  string loaded_at = 4;
+}
+
+// ResourceUsage reports current resource consumption.
+message ResourceUsage {
+  float cpu_percent = 1;
+  int64 memory_mb = 2;
+  int32 active_requests = 3;
+  int32 queue_size = 4;
+  int32 goroutines = 5;
+}

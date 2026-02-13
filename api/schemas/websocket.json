@@ -1,0 +1,191 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "TTS-Engine WebSocket API",
+  "description": "JSON schemas for WebSocket communication with TTS-Engine",
+  "definitions": {
+    "SynthesizeRequest": {
+      "type": "object",
+      "required": ["type", "text"],
+      "properties": {
+        "type": {
+          "const": "synthesize",
+          "description": "Message type identifier"
+        },
+        "request_id": {
+          "type": "string",
+          "description": "Unique request correlation ID (auto-generated if omitted)"
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 10000,
+          "description": "Text to synthesize"
+        },
+        "language": {
+          "type": "string",
+          "default": "en_US",
+          "description": "Language code (e.g., en_US, hi_IN)"
+        },
+        "voice_id": {
+          "type": "string",
+          "description": "Custom voice embedding ID (optional)"
+        },
+        "sample_rate": {
+          "type": "integer",
+          "enum": [8000, 16000, 22050, 24000, 44100, 48000],
+          "default": 24000,
+          "description": "Output sample rate in Hz"
+        },
+        "output_format": {
+          "type": "string",
+          "enum": ["pcm_f32", "pcm_s16", "wav", "mulaw"],
+          "default": "pcm_f32",
+          "description": "Audio output format"
+        },
+        "streaming": {
+          "type": "boolean",
+          "default": true,
+          "description": "Enable streaming audio chunks"
+        },
+        "emotion": {
+          "$ref": "#/definitions/EmotionParams"
+        },
+        "rtp": {
+          "$ref": "#/definitions/RTPConfig"
+        }
+      }
+    },
+    "EmotionParams": {
+      "type": "object",
+      "properties": {
+        "label": {
+          "type": "string",
+          "enum": ["neutral", "happy", "sad", "angry", "excited", "calm"],
+          "default": "neutral"
+        },
+        "pitch": {
+          "type": "number",
+          "minimum": -1.0,
+          "maximum": 1.0,
+          "default": 0.0,
+          "description": "Pitch adjustment"
+        },
+        "speed": {
+          "type": "number",
+          "minimum": 0.5,
+          "maximum": 2.0,
+          "default": 1.0,
+          "description": "Speed multiplier"
+        },
+        "energy": {
+          "type": "number",
+          "minimum": -1.0,
+          "maximum": 1.0,
+          "default": 0.0,
+          "description": "Energy/volume adjustment"
+        }
+      }
+    },
+    "RTPConfig": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": false
+        },
+        "target_addr": {
+          "type": "string",
+          "pattern": "^[\\w.-]+:\\d+$",
+          "description": "RTP target host:port"
+        },
+        "payload_type": {
+          "type": "integer",
+          "default": 0,
+          "description": "RTP payload type (0=PCMU)"
+        },
+        "ssrc": {
+          "type": "integer",
+          "default": 0,
+          "description": "SSRC (0=auto)"
+        }
+      }
+    },
+    "AudioChunkResponse": {
+      "type": "object",
+      "required": ["type", "request_id"],
+      "properties": {
+        "type": {
+          "const": "audio_chunk",
+          "description": "Message type"
+        },
+        "request_id": {
+          "type": "string"
+        },
+        "seq_num": {
+          "type": "integer",
+          "description": "Sequence number"
+        },
+        "sample_rate": {
+          "type": "integer"
+        },
+        "is_final": {
+          "type": "boolean",
+          "description": "True if this is the last chunk"
+        },
+        "timestamp_ns": {
+          "type": "integer",
+          "description": "Timestamp in nanoseconds"
+        }
+      },
+      "description": "JSON header followed by binary audio data frame"
+    },
+    "ErrorResponse": {
+      "type": "object",
+      "required": ["type", "error"],
+      "properties": {
+        "type": {
+          "const": "error"
+        },
+        "request_id": {
+          "type": "string"
+        },
+        "error": {
+          "type": "string",
+          "description": "Error message"
+        },
+        "code": {
+          "type": "string",
+          "enum": [
+            "invalid_request",
+            "voice_not_found",
+            "language_not_supported",
+            "queue_full",
+            "internal_error",
+            "auth_failed"
+          ]
+        }
+      }
+    },
+    "StatusResponse": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "status"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["healthy", "degraded", "unhealthy"]
+        },
+        "version": {
+          "type": "string"
+        },
+        "models_loaded": {
+          "type": "integer"
+        },
+        "uptime_seconds": {
+          "type": "integer"
+        }
+      }
+    }
+  }
+}

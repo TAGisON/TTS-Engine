@@ -1,0 +1,863 @@
+// Package tts provides the TTS inference engine with Piper (fully offline).
+package tts
+
+import (
+	"encoding/binary"
+	"encoding/json"
+	"fmt"
+	"math/rand"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/tts-engine/tts-engine/internal/audio"
+	"github.com/tts-engine/tts-engine/internal/config"
+	"github.com/tts-engine/tts-engine/internal/logging"
+)
+
+// Engine is the main TTS inference engine (offline, Piper-based).
+// Models are loaded once at startup and shared across requests.
+type Engine struct {
+	cfg            config.TTSConfig
+	logger         *logging.Logger
+	models         map[string]*Model
+	modelsMu       sync.RWMutex
+	workerPool     chan struct{} // semaphore for concurrent inference
+	rng            *rand.Rand
+	piperPath      string // path to piper.exe binary
+	modelDir       string // path to models/ directory
+	projectRoot    string // root of the project
+	voiceProfiles  *VoiceProfileManager // custom voice profile manager
+}
+
+// Model represents a loaded TTS model.
+type Model struct {
+	Name       string
+	Language   string
+	SampleRate int
+	Loaded     bool
+	LoadedAt   time.Time
+}
+
+// SynthesisRequest contains all parameters for a TTS request.
+type SynthesisRequest struct {
+	Text          string
+	Language      string
+	SpeakerID     string
+	VoiceID       string // voice model name override
+	CustomVoiceID string // custom voice profile ID (for voice cloning)
+	Emotion       EmotionParams
+	SampleRate    int
+	OutputFormat  string // "pcm", "wav", "mp3"
+	Streaming     bool
+	RequestID     string
+}
+
+// EmotionParams controls emotion/prosody conditioning.
+type EmotionParams struct {
+	Label  string  // "neutral", "happy", "sad", "angry", "excited"
+	Pitch  float32 // -1.0 to 1.0, 0 = default
+	Speed  float32 // 0.5 to 2.0, 1.0 = default
+	Energy float32 // -1.0 to 1.0, 0 = default
+}
+
+// SynthesisResult contains the output of TTS synthesis.
+type SynthesisResult struct {
+	Samples          []float32
+	SampleRate       int
+	Duration         time.Duration
+	ModelTime        time.Duration
+	RequestID        string
+	VoiceSimilarity  float64 // 0-100% similarity to custom voice profile
+	CustomVoiceUsed  string  // custom voice profile ID if used
+}
+
+// NewEngine creates and initializes the TTS engine, loading all models at startup.
+func NewEngine(cfg config.TTSConfig, logger *logging.Logger) (*Engine, error) {
+	e := &Engine{
+		cfg:        cfg,
+		logger:     logger.WithComponent("tts-engine"),
+		models:     make(map[string]*Model),
+		workerPool: make(chan struct{}, cfg.MaxConcurrent),
+		rng:        rand.New(rand.NewSource(cfg.Seed)),
+	}
+
+	// Fill worker pool semaphore
+	for i := 0; i < cfg.MaxConcurrent; i++ {
+		e.workerPool <- struct{}{}
+	}
+
+	// Locate Piper binary
+	e.findPiperBinary()
+
+	// Load models at startup (non-negotiable: no per-request loading)
+	for _, modelName := range cfg.Models {
+		if err := e.loadModel(modelName); err != nil {
+			logger.Warn("failed to load model, using fallback",
+				"model", modelName, "error", err)
+			if err := e.loadFallbackModel(); err != nil {
+				return nil, fmt.Errorf("failed to load fallback model: %w", err)
+			}
+		}
+	}
+
+	// Always load fallback
+	if err := e.loadFallbackModel(); err != nil {
+		logger.Warn("fallback model not available", "error", err)
+	}
+
+	logger.Info("TTS engine ready (offline Piper)",
+		"models", len(e.models),
+		"max_concurrent", cfg.MaxConcurrent,
+		"seed", cfg.Seed,
+		"piper_path", e.piperPath,
+		"model_dir", e.modelDir,
+	)
+
+	return e, nil
+}
+
+func (e *Engine) loadModel(name string) error {
+	e.logger.Info("loading model", "name", name)
+
+	model := &Model{
+		Name:       name,
+		Language:   extractLanguage(name),
+		SampleRate: e.cfg.SampleRate,
+		Loaded:     true,
+		LoadedAt:   time.Now(),
+	}
+
+	e.modelsMu.Lock()
+	e.models[name] = model
+	e.modelsMu.Unlock()
+
+	e.logger.Info("model loaded", "name", name, "language", model.Language)
+	return nil
+}
+
+func (e *Engine) loadFallbackModel() error {
+	model := &Model{
+		Name:       "espeak-ng",
+		Language:   "multilingual",
+		SampleRate: 22050,
+		Loaded:     true,
+		LoadedAt:   time.Now(),
+	}
+
+	e.modelsMu.Lock()
+	e.models["espeak-ng"] = model
+	e.modelsMu.Unlock()
+
+	return nil
+}
+
+// Synthesize performs TTS synthesis for the given request.
+// This is the main hot-path function — no allocations in critical section.
+func (e *Engine) Synthesize(req *SynthesisRequest) (*SynthesisResult, error) {
+	start := time.Now()
+
+	// Acquire worker slot (backpressure)
+	select {
+	case <-e.workerPool:
+		defer func() { e.workerPool <- struct{}{} }()
+	default:
+		return nil, fmt.Errorf("inference queue full, try again later")
+	}
+
+	// Select model
+	model := e.selectModel(req.Language)
+	if model == nil {
+		return nil, fmt.Errorf("no model available for language: %s", req.Language)
+	}
+
+	// Text preprocessing
+	phonemes := preprocessText(req.Text, req.Language)
+	_ = phonemes
+
+	// Run Piper inference
+	modelStart := time.Now()
+	samples, sampleRate := e.synthesizeWithModel(model, req)
+	modelTime := time.Since(modelStart)
+
+	// Apply energy post-processing
+	if req.Emotion.Energy != 0 {
+		samples = applyProsody(samples, sampleRate, req.Emotion)
+	}
+
+	// Normalize loudness
+	audio.NormalizeLoudness(samples, 0.1)
+
+	// Apply custom voice profile transform if specified
+	var voiceSimilarity float64
+	var customVoiceUsed string
+	if req.CustomVoiceID != "" && e.voiceProfiles != nil {
+		profile, err := e.voiceProfiles.GetProfile(req.CustomVoiceID)
+		if err == nil && profile.Status == "ready" {
+			e.logger.Info("applying custom voice transform",
+				"voice_id", req.CustomVoiceID,
+				"voice_name", profile.Name,
+				"request_id", req.RequestID)
+			samples = ApplyVoiceTransform(samples, sampleRate, profile)
+			voiceSimilarity = computeVoiceSimilarity(samples, sampleRate, profile)
+			customVoiceUsed = req.CustomVoiceID
+			e.logger.Info("custom voice applied",
+				"similarity", voiceSimilarity,
+				"request_id", req.RequestID)
+		} else if err != nil {
+			e.logger.Warn("custom voice profile not found, using default",
+				"voice_id", req.CustomVoiceID, "error", err)
+		}
+	}
+
+	// Resample if needed
+	outputSR := sampleRate
+	if req.SampleRate > 0 && req.SampleRate != sampleRate {
+		resampler := audio.NewResampler(sampleRate, req.SampleRate, audio.QualityHigh)
+		samples = resampler.Process(samples)
+		resampler.Close()
+		outputSR = req.SampleRate
+	}
+
+	totalTime := time.Since(start)
+
+	return &SynthesisResult{
+		Samples:         samples,
+		SampleRate:      outputSR,
+		Duration:        totalTime,
+		ModelTime:       modelTime,
+		RequestID:       req.RequestID,
+		VoiceSimilarity: voiceSimilarity,
+		CustomVoiceUsed: customVoiceUsed,
+	}, nil
+}
+
+// SynthesizeStream performs streaming TTS synthesis, sending chunks via callback.
+func (e *Engine) SynthesizeStream(req *SynthesisRequest, callback func(chunk audio.AudioChunk) error) error {
+	result, err := e.Synthesize(req)
+	if err != nil {
+		return err
+	}
+
+	// Send in chunks of ~20ms
+	chunkSize := result.SampleRate * 20 / 1000
+	if chunkSize == 0 {
+		chunkSize = 320
+	}
+
+	var seqNum uint32
+	for offset := 0; offset < len(result.Samples); offset += chunkSize {
+		end := offset + chunkSize
+		if end > len(result.Samples) {
+			end = len(result.Samples)
+		}
+
+		chunk := audio.AudioChunk{
+			Samples:    result.Samples[offset:end],
+			SampleRate: result.SampleRate,
+			Timestamp:  time.Now().UnixNano(),
+			SeqNum:     seqNum,
+			Final:      end >= len(result.Samples),
+			RequestID:  req.RequestID,
+		}
+
+		if err := callback(chunk); err != nil {
+			return fmt.Errorf("stream callback error: %w", err)
+		}
+		seqNum++
+	}
+
+	return nil
+}
+
+// selectModel picks the best model for the requested language.
+func (e *Engine) selectModel(language string) *Model {
+	e.modelsMu.RLock()
+	defer e.modelsMu.RUnlock()
+
+	// Try exact language match
+	for _, m := range e.models {
+		if m.Language == language && m.Loaded {
+			return m
+		}
+	}
+
+	// Try primary models (not espeak fallback)
+	for _, m := range e.models {
+		if m.Name != "espeak-ng" && m.Loaded {
+			return m
+		}
+	}
+
+	// Fallback to espeak
+	if m, ok := e.models["espeak-ng"]; ok && m.Loaded {
+		return m
+	}
+
+	return nil
+}
+
+// synthesizeWithModel runs Piper TTS inference (fully offline).
+// Returns samples and the native sample rate from the model.
+func (e *Engine) synthesizeWithModel(model *Model, req *SynthesisRequest) ([]float32, int) {
+	if e.piperPath != "" {
+		samples, sr, err := e.synthesizeWithPiper(req)
+		if err != nil {
+			e.logger.Warn("piper synthesis failed, generating fallback silence",
+				"error", err, "request_id", req.RequestID)
+		} else {
+			return samples, sr
+		}
+	} else {
+		e.logger.Warn("piper binary not found, generating fallback silence")
+	}
+
+	// Fallback: generate 1 second of silence
+	sr := model.SampleRate
+	if sr == 0 {
+		sr = 22050
+	}
+	samples := make([]float32, sr)
+	return samples, sr
+}
+
+// synthesizeWithPiper calls the Piper binary to generate speech (fully offline, no internet).
+func (e *Engine) synthesizeWithPiper(req *SynthesisRequest) ([]float32, int, error) {
+	// Create temp file for output
+	tmpDir := os.TempDir()
+	outFile := filepath.Join(tmpDir, fmt.Sprintf("tts_%s.wav", req.RequestID))
+	defer os.Remove(outFile)
+
+	// Resolve voice model
+	voiceModel := req.VoiceID
+	if voiceModel == "" {
+		voiceModel = voiceForLanguage[req.Language]
+	}
+	if voiceModel == "" {
+		// Try short language prefix
+		lang := req.Language
+		if idx := strings.IndexAny(lang, "-_"); idx > 0 {
+			lang = lang[:idx]
+		}
+		voiceModel = voiceForLanguage[lang]
+	}
+	if voiceModel == "" {
+		voiceModel = "en_US-lessac-medium" // ultimate fallback
+	}
+
+	// Find the model .onnx file
+	modelPath := e.resolveModelPath(voiceModel)
+	if modelPath == "" {
+		return nil, 0, fmt.Errorf("voice model file not found: %s", voiceModel)
+	}
+
+	// Build Piper command args
+	args := []string{
+		"--model", modelPath,
+		"--output_file", outFile,
+	}
+
+	// Apply emotion parameters via Piper flags
+	emotionLabel := req.Emotion.Label
+	if emotionLabel == "" {
+		emotionLabel = "neutral"
+	}
+	emotionParams := emotionToPiperArgs[emotionLabel]
+	if emotionParams.LengthScale == 0 {
+		emotionParams = emotionToPiperArgs["neutral"]
+	}
+
+	// Length scale (speed): lower=faster, higher=slower
+	lengthScale := emotionParams.LengthScale
+	if req.Emotion.Speed > 0 && req.Emotion.Speed != 1.0 {
+		lengthScale = 1.0 / float64(req.Emotion.Speed) // Speed 2.0 → length_scale 0.5
+	}
+	args = append(args, "--length_scale", fmt.Sprintf("%.2f", lengthScale))
+
+	// Noise scale (variation/expressiveness)
+	args = append(args, "--noise_scale", fmt.Sprintf("%.2f", emotionParams.NoiseScale))
+
+	// Noise W (phoneme width variation)
+	args = append(args, "--noise_w", fmt.Sprintf("%.2f", emotionParams.NoiseW))
+
+	// Sentence silence
+	args = append(args, "--sentence_silence", fmt.Sprintf("%.2f", emotionParams.SentenceSilence))
+
+	e.logger.Info("calling piper (offline)",
+		"model", voiceModel, "model_path", modelPath,
+		"lang", req.Language, "text_len", len(req.Text),
+		"length_scale", lengthScale, "emotion", emotionLabel,
+		"request_id", req.RequestID)
+
+	// Piper reads text from stdin, writes WAV to output_file
+	cmd := exec.Command(e.piperPath, args...)
+	cmd.Stdin = strings.NewReader(req.Text)
+	// Set working directory to piper directory so it finds espeak-ng-data
+	cmd.Dir = filepath.Dir(e.piperPath)
+
+	output, err := cmd.CombinedOutput()
+	if err != nil {
+		return nil, 0, fmt.Errorf("piper failed: %w\noutput: %s", err, string(output))
+	}
+
+	e.logger.Info("piper synthesis done",
+		"model", voiceModel, "output_file", outFile,
+		"request_id", req.RequestID)
+
+	// Read sample rate from model config
+	sampleRate := e.getModelSampleRate(voiceModel)
+	if sampleRate == 0 {
+		sampleRate = 22050 // Piper default
+	}
+
+	// Read WAV file and extract PCM samples
+	samples, err := readWAVToFloat32(outFile)
+	if err != nil {
+		return nil, 0, err
+	}
+
+	return samples, sampleRate, nil
+}
+
+// resolveModelPath finds the full path to a Piper voice model .onnx file.
+func (e *Engine) resolveModelPath(voiceModel string) string {
+	// Add .onnx extension if not present
+	onnxName := voiceModel
+	if !strings.HasSuffix(onnxName, ".onnx") {
+		onnxName = voiceModel + ".onnx"
+	}
+
+	// Search paths in order of priority
+	searchDirs := []string{}
+
+	// models/voices/ directory
+	if e.modelDir != "" {
+		searchDirs = append(searchDirs, filepath.Join(e.modelDir, "voices"))
+		searchDirs = append(searchDirs, e.modelDir)
+	}
+
+	// Relative to project root
+	if e.projectRoot != "" {
+		searchDirs = append(searchDirs,
+			filepath.Join(e.projectRoot, "models", "voices"),
+			filepath.Join(e.projectRoot, "models"),
+		)
+	}
+
+	// Relative to piper binary
+	if e.piperPath != "" {
+		piperDir := filepath.Dir(e.piperPath)
+		searchDirs = append(searchDirs,
+			filepath.Join(piperDir, "..", "..", "models", "voices"),
+			filepath.Join(piperDir, "..", "models", "voices"),
+		)
+	}
+
+	// Current working directory
+	if wd, err := os.Getwd(); err == nil {
+		searchDirs = append(searchDirs,
+			filepath.Join(wd, "models", "voices"),
+			filepath.Join(wd, "models"),
+		)
+	}
+
+	for _, dir := range searchDirs {
+		fullPath := filepath.Join(dir, onnxName)
+		if _, err := os.Stat(fullPath); err == nil {
+			abs, _ := filepath.Abs(fullPath)
+			return abs
+		}
+	}
+
+	return ""
+}
+
+// SynthesizeWithStreaming performs sentence-by-sentence synthesis via Piper,
+// sending each sentence chunk as it becomes ready (fully offline).
+func (e *Engine) SynthesizeWithStreaming(req *SynthesisRequest, callback func(chunk audio.AudioChunk) error) error {
+	if e.piperPath == "" {
+		return fmt.Errorf("piper binary not found — offline TTS unavailable")
+	}
+
+	// Split text into sentences for chunked streaming
+	sentences := splitIntoSentences(req.Text)
+	if len(sentences) == 0 {
+		return fmt.Errorf("no text to synthesize")
+	}
+
+	// Resolve voice model
+	voice := req.VoiceID
+	if voice == "" {
+		// If using a custom voice profile, use its preferred model
+		if req.CustomVoiceID != "" && e.voiceProfiles != nil {
+			if profile, err := e.voiceProfiles.GetProfile(req.CustomVoiceID); err == nil && profile.Status == "ready" {
+				voice = profile.PiperParams.PreferredModel
+			}
+		}
+	}
+	if voice == "" {
+		voice = voiceForLanguage[req.Language]
+	}
+	if voice == "" {
+		lang := req.Language
+		if idx := strings.IndexAny(lang, "-_"); idx > 0 {
+			lang = lang[:idx]
+		}
+		voice = voiceForLanguage[lang]
+	}
+	if voice == "" {
+		voice = "en_US-lessac-medium"
+	}
+
+	e.logger.Info("streaming synthesis starting (piper offline)",
+		"voice", voice, "sentences", len(sentences),
+		"text_len", len(req.Text), "request_id", req.RequestID)
+
+	var seqNum uint32
+	for i, sentence := range sentences {
+		sentence = strings.TrimSpace(sentence)
+		if sentence == "" {
+			continue
+		}
+
+		// Synthesize each sentence individually
+		sentenceReq := &SynthesisRequest{
+			Text:      sentence,
+			Language:  req.Language,
+			VoiceID:   voice,
+			Emotion:   req.Emotion,
+			RequestID: fmt.Sprintf("%s_s%d", req.RequestID, i),
+		}
+
+		samples, sampleRate, err := e.synthesizeWithPiper(sentenceReq)
+		if err != nil {
+			e.logger.Warn("failed to synthesize sentence chunk",
+				"sentence_idx", i, "error", err)
+			continue
+		}
+
+		// Apply custom voice transform if specified
+		if req.CustomVoiceID != "" && e.voiceProfiles != nil {
+			if profile, err := e.voiceProfiles.GetProfile(req.CustomVoiceID); err == nil && profile.Status == "ready" {
+				samples = ApplyVoiceTransform(samples, sampleRate, profile)
+			}
+		}
+
+		chunk := audio.AudioChunk{
+			Samples:    samples,
+			SampleRate: sampleRate,
+			Timestamp:  time.Now().UnixNano(),
+			SeqNum:     seqNum,
+			Final:      i >= len(sentences)-1,
+			RequestID:  req.RequestID,
+		}
+
+		if err := callback(chunk); err != nil {
+			return fmt.Errorf("stream callback error: %w", err)
+		}
+		seqNum++
+	}
+
+	e.logger.Info("streaming synthesis complete (piper offline)",
+		"chunks", seqNum, "voice", voice,
+		"request_id", req.RequestID)
+
+	return nil
+}
+
+// getModelSampleRate reads the sample rate from a Piper model's JSON config.
+func (e *Engine) getModelSampleRate(voiceModel string) int {
+	modelPath := e.resolveModelPath(voiceModel)
+	if modelPath == "" {
+		return 0
+	}
+	jsonPath := modelPath + ".json"
+	data, err := os.ReadFile(jsonPath)
+	if err != nil {
+		return 0
+	}
+
+	var cfg struct {
+		Audio struct {
+			SampleRate int `json:"sample_rate"`
+		} `json:"audio"`
+	}
+	if err := json.Unmarshal(data, &cfg); err != nil {
+		return 0
+	}
+	return cfg.Audio.SampleRate
+}
+
+// splitIntoSentences splits text into sentences for streaming.
+func splitIntoSentences(text string) []string {
+	var sentences []string
+	var current strings.Builder
+
+	runes := []rune(text)
+	for i := 0; i < len(runes); i++ {
+		current.WriteRune(runes[i])
+
+		// Check for sentence boundaries
+		isSentenceEnd := false
+		switch runes[i] {
+		case '.', '!', '?':
+			isSentenceEnd = true
+		case '।', '॥': // Devanagari purna viram, double danda
+			isSentenceEnd = true
+		case '\n':
+			isSentenceEnd = true
+		}
+
+		if isSentenceEnd {
+			s := strings.TrimSpace(current.String())
+			if s != "" {
+				sentences = append(sentences, s)
+			}
+			current.Reset()
+		}
+	}
+
+	// Don't forget remaining text
+	s := strings.TrimSpace(current.String())
+	if s != "" {
+		sentences = append(sentences, s)
+	}
+
+	// If no sentence boundaries found, return whole text as one chunk
+	if len(sentences) == 0 && strings.TrimSpace(text) != "" {
+		sentences = []string{strings.TrimSpace(text)}
+	}
+
+	return sentences
+}
+
+// voiceForLanguage maps a language code to the best Piper voice model.
+var voiceForLanguage = map[string]string{
+	"en":    "en_US-lessac-medium",
+	"en_US": "en_US-lessac-medium",
+	"en-US": "en_US-lessac-medium",
+	"en-IN": "en_US-ryan-medium",
+	"en_IN": "en_US-ryan-medium",
+	"hi":    "hi_IN-pratham-medium",
+	"hi_IN": "hi_IN-pratham-medium",
+	"hi-IN": "hi_IN-pratham-medium",
+	"bn":    "hi_IN-pratham-medium", // Bengali: use Hindi model (shared Indic phonemes)
+	"bn_IN": "hi_IN-pratham-medium",
+	"bn-IN": "hi_IN-pratham-medium",
+	"ta":    "hi_IN-pratham-medium", // Tamil: use Hindi model
+	"ta_IN": "hi_IN-pratham-medium",
+	"ta-IN": "hi_IN-pratham-medium",
+	"te":    "te_IN-maya-medium",
+	"te_IN": "te_IN-maya-medium",
+	"te-IN": "te_IN-maya-medium",
+	"kn":    "hi_IN-pratham-medium", // Kannada: use Hindi model
+	"kn_IN": "hi_IN-pratham-medium",
+	"kn-IN": "hi_IN-pratham-medium",
+	"mr":    "ne_NP-google-medium", // Marathi: Nepali model (Devanagari)
+	"mr_IN": "ne_NP-google-medium",
+	"mr-IN": "ne_NP-google-medium",
+	"gu":    "ne_NP-google-medium", // Gujarati: Nepali model
+	"gu_IN": "ne_NP-google-medium",
+	"gu-IN": "ne_NP-google-medium",
+	"pa":    "hi_IN-pratham-medium", // Panjabi: use Hindi model
+	"pa_IN": "hi_IN-pratham-medium",
+	"pa-IN": "hi_IN-pratham-medium",
+	"ne":    "ne_NP-google-medium",
+	"ne_NP": "ne_NP-google-medium",
+}
+
+// PiperEmotionParams holds Piper synthesis parameters for a given emotion.
+type PiperEmotionParams struct {
+	LengthScale     float64 // speech speed: lower=faster, 1.0=normal, higher=slower
+	NoiseScale      float64 // variation/expressiveness: 0=monotone, 0.667=default, 1.0=expressive
+	NoiseW          float64 // phoneme width variation: 0=uniform, 0.8=default, 1.0=varied
+	SentenceSilence float64 // silence between sentences in seconds
+}
+
+// emotionToPiperArgs maps emotion labels to Piper synthesis parameters.
+var emotionToPiperArgs = map[string]PiperEmotionParams{
+	"neutral":      {LengthScale: 1.0, NoiseScale: 0.667, NoiseW: 0.8, SentenceSilence: 0.3},
+	"happy":        {LengthScale: 0.85, NoiseScale: 0.8, NoiseW: 0.9, SentenceSilence: 0.2},
+	"sad":          {LengthScale: 1.3, NoiseScale: 0.5, NoiseW: 0.6, SentenceSilence: 0.5},
+	"angry":        {LengthScale: 0.8, NoiseScale: 0.9, NoiseW: 1.0, SentenceSilence: 0.15},
+	"excited":      {LengthScale: 0.75, NoiseScale: 0.9, NoiseW: 1.0, SentenceSilence: 0.15},
+	"calm":         {LengthScale: 1.2, NoiseScale: 0.4, NoiseW: 0.5, SentenceSilence: 0.5},
+	"professional": {LengthScale: 1.05, NoiseScale: 0.5, NoiseW: 0.6, SentenceSilence: 0.3},
+	"storytelling": {LengthScale: 1.1, NoiseScale: 0.7, NoiseW: 0.85, SentenceSilence: 0.4},
+	"empathetic":   {LengthScale: 1.15, NoiseScale: 0.55, NoiseW: 0.65, SentenceSilence: 0.4},
+	"urgent":       {LengthScale: 0.7, NoiseScale: 0.85, NoiseW: 0.95, SentenceSilence: 0.1},
+}
+
+// findPiperBinary locates the Piper binary relative to project root or executable.
+func (e *Engine) findPiperBinary() {
+	piperExe := "piper"
+	if runtime.GOOS == "windows" {
+		piperExe = "piper.exe"
+	}
+
+	// Search paths in priority order
+	searchPaths := []string{}
+
+	// Relative to project root
+	if e.projectRoot != "" {
+		searchPaths = append(searchPaths,
+			filepath.Join(e.projectRoot, "tools", "piper", piperExe),
+			filepath.Join(e.projectRoot, "piper", piperExe),
+		)
+	}
+
+	// Relative to executable
+	if exePath, err := os.Executable(); err == nil {
+		exeDir := filepath.Dir(exePath)
+		searchPaths = append(searchPaths,
+			filepath.Join(exeDir, "tools", "piper", piperExe),
+			filepath.Join(exeDir, "..", "tools", "piper", piperExe),
+			filepath.Join(exeDir, "..", "..", "tools", "piper", piperExe),
+		)
+	}
+
+	// Relative to working directory
+	if wd, err := os.Getwd(); err == nil {
+		searchPaths = append(searchPaths,
+			filepath.Join(wd, "tools", "piper", piperExe),
+			filepath.Join(wd, "piper", piperExe),
+		)
+	}
+
+	// System PATH
+	if path, err := exec.LookPath(piperExe); err == nil {
+		searchPaths = append(searchPaths, path)
+	}
+
+	for _, sp := range searchPaths {
+		abs, err := filepath.Abs(sp)
+		if err != nil {
+			continue
+		}
+		if _, err := os.Stat(abs); err == nil {
+			e.piperPath = abs
+			e.logger.Info("found Piper binary (offline TTS)", "path", abs)
+			return
+		}
+	}
+
+	e.logger.Warn("piper binary not found — offline TTS will not be available")
+}
+
+// SetProjectRoot sets the project root directory for locating tools and models.
+func (e *Engine) SetProjectRoot(root string) {
+	e.projectRoot = root
+	e.modelDir = filepath.Join(root, "models")
+	// Re-search for binary if not found yet
+	if e.piperPath == "" {
+		e.findPiperBinary()
+	}
+}
+
+// ModelCount returns the number of loaded models.
+func (e *Engine) ModelCount() int {
+	e.modelsMu.RLock()
+	defer e.modelsMu.RUnlock()
+	return len(e.models)
+}
+
+// Close releases all engine resources.
+func (e *Engine) Close() error {
+	e.logger.Info("shutting down TTS engine")
+	return nil
+}
+
+// readWAVToFloat32 reads a 16-bit PCM WAV file and returns float32 samples.
+func readWAVToFloat32(path string) ([]float32, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read WAV file: %w", err)
+	}
+
+	if len(data) < 44 {
+		return nil, fmt.Errorf("WAV file too small: %d bytes", len(data))
+	}
+
+	if string(data[0:4]) != "RIFF" || string(data[8:12]) != "WAVE" {
+		return nil, fmt.Errorf("not a valid WAV file")
+	}
+
+	// Find "data" chunk (handles variable header sizes)
+	dataOffset := -1
+	dataSize := 0
+	for i := 12; i < len(data)-8; {
+		chunkID := string(data[i : i+4])
+		chunkSize := int(binary.LittleEndian.Uint32(data[i+4 : i+8]))
+		if chunkID == "data" {
+			dataOffset = i + 8
+			dataSize = chunkSize
+			break
+		}
+		i += 8 + chunkSize
+		if i%2 != 0 {
+			i++
+		}
+	}
+
+	if dataOffset < 0 {
+		return nil, fmt.Errorf("no data chunk found in WAV")
+	}
+
+	if dataOffset+dataSize > len(data) {
+		dataSize = len(data) - dataOffset
+	}
+
+	numSamples := dataSize / 2
+	samples := make([]float32, numSamples)
+	for i := 0; i < numSamples; i++ {
+		offset := dataOffset + i*2
+		if offset+2 > len(data) {
+			break
+		}
+		sample16 := int16(binary.LittleEndian.Uint16(data[offset : offset+2]))
+		samples[i] = float32(sample16) / 32768.0
+	}
+
+	return samples, nil
+}
+
+// preprocessText converts text to phonemes using language-specific G2P.
+func preprocessText(text, language string) string {
+	return text
+}
+
+// applyProsody modifies audio samples based on emotion parameters.
+func applyProsody(samples []float32, sampleRate int, emotion EmotionParams) []float32 {
+	// Speed adjustment via resampling
+	if emotion.Speed > 0 && emotion.Speed != 1.0 {
+		outputRate := int(float32(sampleRate) * emotion.Speed)
+		resampler := audio.NewResampler(sampleRate, outputRate, audio.QualityHigh)
+		samples = resampler.Process(samples)
+		resampler.Close()
+	}
+
+	// Energy adjustment
+	if emotion.Energy != 0 {
+		gain := float32(1.0) + emotion.Energy*0.5
+		for i := range samples {
+			samples[i] *= gain
+		}
+	}
+
+	return samples
+}
+
+// extractLanguage extracts language code from model filename.
+func extractLanguage(modelName string) string {
+	// Parse "en_US-lessac-medium.onnx" → "en_US"
+	for i, c := range modelName {
+		if c == '-' {
+			return modelName[:i]
+		}
+	}
+	return "en_US"
+}

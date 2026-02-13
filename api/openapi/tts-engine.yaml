@@ -1,0 +1,327 @@
+openapi: "3.0.3"
+info:
+  title: TTS-Engine REST API
+  version: "0.1.0"
+  description: |
+    Text-to-Speech engine REST API for synchronous synthesis and voice management.
+    Requires JWT authentication when security is enabled.
+  contact:
+    name: TTS-Engine Team
+
+servers:
+  - url: https://localhost:8081
+    description: Local development
+
+security:
+  - bearerAuth: []
+
+paths:
+  /v1/synthesize:
+    post:
+      summary: Synthesize text to audio file
+      operationId: synthesize
+      tags: [tts]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SynthesizeRequest'
+      responses:
+        '200':
+          description: Audio file
+          content:
+            audio/wav:
+              schema:
+                type: string
+                format: binary
+            audio/mpeg:
+              schema:
+                type: string
+                format: binary
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
+  /v1/voices:
+    get:
+      summary: List all registered voices
+      operationId: listVoices
+      tags: [voices]
+      responses:
+        '200':
+          description: List of voice profiles
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  voices:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/VoiceProfile'
+
+  /v1/voices/{voiceId}:
+    get:
+      summary: Get voice profile details
+      operationId: getVoice
+      tags: [voices]
+      parameters:
+        - name: voiceId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Voice profile
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VoiceProfile'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+    delete:
+      summary: Delete a voice embedding
+      operationId: deleteVoice
+      tags: [voices]
+      parameters:
+        - name: voiceId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Voice deleted
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean }
+                  message: { type: string }
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /v1/voices/ingest:
+    post:
+      summary: Ingest voice audio for embedding
+      operationId: ingestVoice
+      tags: [voices]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [voice_id, audio, consent_given]
+              properties:
+                voice_id:
+                  type: string
+                audio:
+                  type: string
+                  format: binary
+                consent_given:
+                  type: boolean
+      responses:
+        '200':
+          description: Ingestion result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IngestResult'
+
+  /v1/health:
+    get:
+      summary: Health check
+      operationId: healthCheck
+      tags: [system]
+      security: []
+      responses:
+        '200':
+          description: Service health
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthStatus'
+
+  /v1/status:
+    get:
+      summary: Detailed service status
+      operationId: getStatus
+      tags: [system]
+      responses:
+        '200':
+          description: Service status
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceStatus'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  schemas:
+    SynthesizeRequest:
+      type: object
+      required: [text]
+      properties:
+        text:
+          type: string
+          maxLength: 10000
+        language:
+          type: string
+          default: "en_US"
+        voice_id:
+          type: string
+        sample_rate:
+          type: integer
+          enum: [8000, 16000, 22050, 24000, 44100, 48000]
+          default: 24000
+        output_format:
+          type: string
+          enum: [wav, mp3]
+          default: wav
+        emotion:
+          $ref: '#/components/schemas/EmotionParams'
+
+    EmotionParams:
+      type: object
+      properties:
+        label:
+          type: string
+          enum: [neutral, happy, sad, angry, excited, calm]
+        pitch:
+          type: number
+          minimum: -1.0
+          maximum: 1.0
+        speed:
+          type: number
+          minimum: 0.5
+          maximum: 2.0
+        energy:
+          type: number
+          minimum: -1.0
+          maximum: 1.0
+
+    VoiceProfile:
+      type: object
+      properties:
+        voice_id:
+          type: string
+        embedding_dim:
+          type: integer
+        audio_duration_sec:
+          type: number
+        snr_db:
+          type: number
+        created_at:
+          type: string
+          format: date-time
+        consent_given:
+          type: boolean
+
+    IngestResult:
+      type: object
+      properties:
+        voice_id:
+          type: string
+        embedding_dim:
+          type: integer
+        audio_duration_sec:
+          type: number
+        snr_db:
+          type: number
+        success:
+          type: boolean
+
+    HealthStatus:
+      type: object
+      properties:
+        status:
+          type: string
+          enum: [healthy, degraded, unhealthy]
+        version:
+          type: string
+
+    ServiceStatus:
+      type: object
+      properties:
+        status:
+          type: string
+        version:
+          type: string
+        models_loaded:
+          type: integer
+        uptime_seconds:
+          type: integer
+        resources:
+          type: object
+          properties:
+            cpu_percent:
+              type: number
+            memory_mb:
+              type: integer
+            active_requests:
+              type: integer
+            queue_size:
+              type: integer
+
+  responses:
+    BadRequest:
+      description: Invalid request
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              error: { type: string }
+              code: { type: string }
+
+    Unauthorized:
+      description: Authentication required
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              error: { type: string }
+
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              error: { type: string }
+
+    TooManyRequests:
+      description: Rate limit exceeded
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              error: { type: string }
+              retry_after_ms: { type: integer }
+
+    ServiceUnavailable:
+      description: Service overloaded
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              error: { type: string }

@@ -1,0 +1,82 @@
+# TTS-Engine Docker Compose
+# Full stack: TTS engine + Prometheus + Grafana
+
+version: '3.8'
+
+services:
+  tts-engine:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: tts-engine
+    ports:
+      - "50051:50051"   # gRPC
+      - "8080:8080"     # WebSocket
+      - "8081:8081"     # HTTP/REST
+      - "9090:9090"     # Metrics
+    volumes:
+      - ./models:/app/models:ro
+      - ./data:/app/data
+      - ./config.yaml:/app/config.yaml:ro
+    environment:
+      - TTS_LOG_LEVEL=info
+      - TTS_LOG_FORMAT=json
+      - GOMAXPROCS=4
+    deploy:
+      resources:
+        limits:
+          memory: 2G
+          cpus: '4'
+        reservations:
+          memory: 512M
+          cpus: '1'
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:8081/v1/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    restart: unless-stopped
+    networks:
+      - tts-network
+
+  prometheus:
+    image: prom/prometheus:v2.49.1
+    container_name: tts-prometheus
+    ports:
+      - "9091:9090"
+    volumes:
+      - ./infra/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./infra/prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - prometheus-data:/prometheus
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.retention.time=7d'
+    restart: unless-stopped
+    networks:
+      - tts-network
+
+  grafana:
+    image: grafana/grafana:10.3.1
+    container_name: tts-grafana
+    ports:
+      - "3000:3000"
+    volumes:
+      - ./infra/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - ./infra/grafana/provisioning:/etc/grafana/provisioning:ro
+      - grafana-data:/var/lib/grafana
+    environment:
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD=admin
+      - GF_USERS_ALLOW_SIGN_UP=false
+    restart: unless-stopped
+    networks:
+      - tts-network
+
+volumes:
+  prometheus-data:
+  grafana-data:
+
+networks:
+  tts-network:
+    driver: bridge

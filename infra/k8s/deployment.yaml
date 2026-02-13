@@ -1,0 +1,112 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: tts-engine
+  namespace: tts
+  labels:
+    app: tts-engine
+    version: v1
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: tts-engine
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  template:
+    metadata:
+      labels:
+        app: tts-engine
+        version: v1
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "9090"
+        prometheus.io/path: "/metrics"
+    spec:
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        fsGroup: 10001
+      containers:
+        - name: tts-engine
+          image: tts-engine:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: grpc
+              containerPort: 50051
+              protocol: TCP
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+            - name: ws
+              containerPort: 8081
+              protocol: TCP
+            - name: metrics
+              containerPort: 9090
+              protocol: TCP
+          env:
+            - name: TTS_CONFIG_PATH
+              value: /etc/tts-engine/config.yaml
+            - name: JWT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: tts-engine-secrets
+                  key: jwt-secret
+            - name: EMBEDDING_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: tts-engine-secrets
+                  key: embedding-key
+          volumeMounts:
+            - name: config
+              mountPath: /etc/tts-engine
+              readOnly: true
+            - name: models
+              mountPath: /models
+              readOnly: true
+            - name: voice-data
+              mountPath: /data/voices
+          resources:
+            requests:
+              cpu: "500m"
+              memory: "512Mi"
+            limits:
+              cpu: "2000m"
+              memory: "2Gi"
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 15
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 3
+          startupProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 5
+            failureThreshold: 12
+      volumes:
+        - name: config
+          configMap:
+            name: tts-engine-config
+        - name: models
+          persistentVolumeClaim:
+            claimName: tts-engine-models
+        - name: voice-data
+          persistentVolumeClaim:
+            claimName: tts-engine-voices

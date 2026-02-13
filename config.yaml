@@ -1,0 +1,75 @@
+{
+  "server": {
+    "grpc_addr": ":50051",
+    "websocket_addr": ":8080",
+    "http_addr": ":8081",
+    "read_timeout": 30000000000,
+    "write_timeout": 30000000000
+  },
+  "tts": {
+    "primary_backend": "piper",
+    "fallback_backend": "espeak",
+    "model_dir": "./models",
+    "models": ["en_US-lessac-medium.onnx"],
+    "onnx_threads": 4,
+    "onnx_interop_threads": 1,
+    "use_int8": true,
+    "max_concurrent": 4,
+    "default_language": "en_US",
+    "default_speaker": "default",
+    "sample_rate": 22050,
+    "seed": 42
+  },
+  "audio": {
+    "output_sample_rates": [8000, 16000, 24000, 48000],
+    "default_sample_rate": 24000,
+    "buffer_size_frames": 4096,
+    "ring_buffer_slots": 256,
+    "resampler_quality": "hq",
+    "backpressure_policy": "bounded-reject",
+    "max_queue_size": 256
+  },
+  "rtp": {
+    "enabled": false,
+    "target_addr": "127.0.0.1:5004",
+    "payload_type": 0,
+    "ssrc": 0,
+    "frame_duration": 20000000,
+    "jitter_buf_ms": 20,
+    "pacing_enabled": true
+  },
+  "embeddings": {
+    "store_path": "./data/embeddings",
+    "model_path": "./models/ecapa_tdnn.onnx",
+    "embedding_dim": 192,
+    "min_audio_duration": 30.0,
+    "max_audio_duration": 120.0,
+    "min_snr": 20.0,
+    "required_sr": 16000
+  },
+  "security": {
+    "jwt_enabled": false,
+    "jwt_secret": "",
+    "jwt_issuer": "tts-engine",
+    "jwt_audience": "tts-api",
+    "tls_enabled": false,
+    "allow_insecure": true
+  },
+  "logging": {
+    "level": "info",
+    "format": "json",
+    "output": "stdout",
+    "sanitize_pii": true
+  },
+  "metrics": {
+    "enabled": true,
+    "addr": ":9090",
+    "path": "/metrics"
+  },
+  "resources": {
+    "max_memory_mb": 2048,
+    "max_cpu_percent": 80.0,
+    "max_goroutines": 1000,
+    "profile": "laptop"
+  }
+}

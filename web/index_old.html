@@ -1,0 +1,337 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TTS Engine — Debug Console</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:'Segoe UI',system-ui,-apple-system,sans-serif;background:#0f172a;color:#e2e8f0;min-height:100vh}
+.container{max-width:1200px;margin:0 auto;padding:20px}
+h1{font-size:1.8rem;font-weight:700;background:linear-gradient(135deg,#60a5fa,#a78bfa);-webkit-background-clip:text;-webkit-text-fill-color:transparent;margin-bottom:4px}
+.subtitle{color:#64748b;font-size:0.85rem;margin-bottom:24px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+@media(max-width:768px){.grid{grid-template-columns:1fr}}
+.card{background:#1e293b;border-radius:12px;padding:20px;border:1px solid #334155}
+.card h2{font-size:1rem;color:#94a3b8;margin-bottom:16px;display:flex;align-items:center;gap:8px}
+.card h2 .dot{width:8px;height:8px;border-radius:50%;background:#22c55e;display:inline-block}
+textarea{width:100%;min-height:120px;background:#0f172a;border:1px solid #475569;border-radius:8px;padding:12px;color:#e2e8f0;font-size:0.95rem;resize:vertical;font-family:inherit}
+textarea:focus{outline:none;border-color:#60a5fa;box-shadow:0 0 0 3px rgba(96,165,250,0.15)}
+.controls{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px;align-items:end}
+.field{display:flex;flex-direction:column;gap:4px}
+.field label{font-size:0.75rem;color:#94a3b8;text-transform:uppercase;letter-spacing:0.5px}
+select{background:#0f172a;border:1px solid #475569;border-radius:6px;padding:8px 10px;color:#e2e8f0;font-size:0.85rem}
+select:focus{outline:none;border-color:#60a5fa}
+.btn{padding:10px 24px;border:none;border-radius:8px;font-size:0.9rem;font-weight:600;cursor:pointer;transition:all 0.2s}
+.btn-primary{background:linear-gradient(135deg,#3b82f6,#8b5cf6);color:#fff}
+.btn-primary:hover{transform:translateY(-1px);box-shadow:0 4px 15px rgba(59,130,246,0.4)}
+.btn-primary:active{transform:translateY(0)}
+.btn-primary:disabled{opacity:0.5;cursor:not-allowed;transform:none}
+.btn-clear{background:#334155;color:#94a3b8;padding:8px 16px;font-size:0.8rem}
+.btn-clear:hover{background:#475569}
+.player-area{margin-top:16px}
+audio{width:100%;margin-top:8px;border-radius:8px}
+.meta{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px;margin-top:12px}
+.meta-item{background:#0f172a;border-radius:6px;padding:8px 10px}
+.meta-item .label{font-size:0.65rem;color:#64748b;text-transform:uppercase;letter-spacing:0.5px}
+.meta-item .value{font-size:0.95rem;color:#60a5fa;font-weight:600;font-family:'Cascadia Code',monospace}
+.log-panel{background:#020617;border-radius:8px;padding:12px;font-family:'Cascadia Code','Fira Code',monospace;font-size:0.78rem;line-height:1.7;max-height:360px;overflow-y:auto;border:1px solid #1e293b}
+.log-entry{padding:2px 0;border-bottom:1px solid #0f172a}
+.log-entry .ts{color:#475569}
+.log-entry .level-info{color:#3b82f6}
+.log-entry .level-warn{color:#f59e0b}
+.log-entry .level-error{color:#ef4444}
+.log-entry .level-success{color:#22c55e}
+.log-entry .msg{color:#cbd5e1}
+.log-entry .detail{color:#64748b}
+.spinner{display:inline-block;width:16px;height:16px;border:2px solid #475569;border-top-color:#60a5fa;border-radius:50%;animation:spin 0.8s linear infinite;margin-right:8px;vertical-align:middle}
+@keyframes spin{to{transform:rotate(360deg)}}
+.status-bar{display:flex;align-items:center;gap:12px;margin-top:12px;padding:10px;background:#0f172a;border-radius:6px;font-size:0.8rem}
+.status-bar .indicator{width:10px;height:10px;border-radius:50%}
+.status-bar .indicator.ok{background:#22c55e}
+.status-bar .indicator.err{background:#ef4444}
+.status-bar .indicator.loading{background:#f59e0b;animation:pulse 1s infinite}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:0.4}}
+.presets{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
+.preset{background:#1e293b;border:1px solid #334155;border-radius:6px;padding:4px 10px;font-size:0.75rem;color:#94a3b8;cursor:pointer;transition:all 0.15s}
+.preset:hover{border-color:#60a5fa;color:#60a5fa}
+.wave{height:60px;background:#0f172a;border-radius:6px;margin-top:10px;position:relative;overflow:hidden}
+.wave canvas{width:100%;height:100%}
+</style>
+</head>
+<body>
+<div class="container">
+<h1>&#128266; TTS Engine</h1>
+<p class="subtitle">Debug Console &#8212; Real-time Text-to-Speech testing with edge-tts neural voices</p>
+
+<div class="grid">
+  <div class="card">
+    <h2><span class="dot"></span> Input</h2>
+    <textarea id="text" placeholder="Type or paste text to synthesize...">Hello! Welcome to TTS Engine. This system supports English, Hindi, Bengali, Tamil, Telugu, and Kannada.</textarea>
+
+    <div class="presets">
+      <span class="preset" data-lang="en">&#127482;&#127480; English</span>
+      <span class="preset" data-lang="hi">&#127470;&#127475; Hindi</span>
+      <span class="preset" data-lang="bn">&#127463;&#127465; Bengali</span>
+      <span class="preset" data-lang="ta">Tamil</span>
+      <span class="preset" data-lang="te">Telugu</span>
+      <span class="preset" data-lang="kn">Kannada</span>
+      <span class="preset" data-lang="hi-en">&#128256; Hinglish</span>
+    </div>
+
+    <div class="controls">
+      <div class="field">
+        <label>Language</label>
+        <select id="lang">
+          <option value="en">English (en)</option>
+          <option value="hi">Hindi (hi)</option>
+          <option value="bn">Bengali (bn)</option>
+          <option value="ta">Tamil (ta)</option>
+          <option value="te">Telugu (te)</option>
+          <option value="kn">Kannada (kn)</option>
+          <option value="hi-en">Hinglish (hi-en)</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>Voice</label>
+        <select id="voice">
+          <option value="">Auto (by language)</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>Speed</label>
+        <select id="speed">
+          <option value="0.75">0.75x</option>
+          <option value="1.0" selected>1.0x</option>
+          <option value="1.25">1.25x</option>
+          <option value="1.5">1.5x</option>
+        </select>
+      </div>
+      <button class="btn btn-primary" id="synthBtn" onclick="synthesize()">
+        &#9654; Synthesize
+      </button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2><span class="dot"></span> Output</h2>
+    <div class="player-area">
+      <div id="statusMsg" style="color:#64748b;font-size:0.85rem">Ready &#8212; enter text and click Synthesize</div>
+      <audio id="audioPlayer" controls style="display:none"></audio>
+      <div class="wave"><canvas id="waveCanvas"></canvas></div>
+    </div>
+    <div class="meta" id="metaPanel" style="display:none">
+      <div class="meta-item"><div class="label">Latency</div><div class="value" id="metaLatency">&#8212;</div></div>
+      <div class="meta-item"><div class="label">Duration</div><div class="value" id="metaDuration">&#8212;</div></div>
+      <div class="meta-item"><div class="label">Sample Rate</div><div class="value" id="metaSampleRate">&#8212;</div></div>
+      <div class="meta-item"><div class="label">Voice</div><div class="value" id="metaVoice">&#8212;</div></div>
+      <div class="meta-item"><div class="label">Size</div><div class="value" id="metaSize">&#8212;</div></div>
+      <div class="meta-item"><div class="label">Samples</div><div class="value" id="metaSamples">&#8212;</div></div>
+    </div>
+    <div class="status-bar">
+      <div class="indicator" id="serverIndicator"></div>
+      <span id="serverStatus">Checking server...</span>
+    </div>
+  </div>
+</div>
+
+<div class="card" style="margin-top:20px">
+  <h2 style="display:flex;justify-content:space-between;align-items:center">
+    <span>&#128203; Logs</span>
+    <button class="btn btn-clear" onclick="clearLogs()">Clear</button>
+  </h2>
+  <div class="log-panel" id="logPanel"></div>
+</div>
+</div>
+
+<script>
+var PRESETS = {
+  'en':    'Hello! Welcome to TTS Engine. This system supports multiple Indian languages.',
+  'hi':    '\u0928\u092E\u0938\u094D\u0924\u0947! \u091F\u0940\u091F\u0940\u090F\u0938 \u0907\u0902\u091C\u0928 \u092E\u0947\u0902 \u0906\u092A\u0915\u093E \u0938\u094D\u0935\u093E\u0917\u0924 \u0939\u0948\u0964',
+  'bn':    '\u09A8\u09AE\u09B8\u09CD\u0995\u09BE\u09B0! TTS \u0987\u099E\u09CD\u099C\u09BF\u09A8\u09C7 \u0986\u09AA\u09A8\u09BE\u0995\u09C7 \u09B8\u09CD\u09AC\u09BE\u0997\u09A4\u09AE\u0964',
+  'ta':    '\u0BB5\u0BA3\u0B95\u0BCD\u0B95\u0BAE\u0BCD! TTS \u0B87\u0BAF\u0BA8\u0BCD\u0BA4\u0BBF\u0BB0\u0BA4\u0BCD\u0BA4\u0BBF\u0BB1\u0BCD\u0B95\u0BC1 \u0BB5\u0BB0\u0BB5\u0BC7\u0BB1\u0BCD\u0B95\u0BBF\u0BB1\u0BCB\u0BAE\u0BCD.',
+  'te':    '\u0C28\u0C2E\u0C38\u0C4D\u0C15\u0C3E\u0C30\u0C02! TTS \u0C07\u0C02\u0C1C\u0C28\u0C4D\u200C\u0C15\u0C3F \u0C38\u0C4D\u0C35\u0C3E\u0C17\u0C24\u0C02.',
+  'kn':    '\u0CA8\u0CAE\u0CB8\u0CCD\u0C95\u0CBE\u0CB0! TTS \u0C8E\u0C82\u0C9C\u0CBF\u0CA8\u0CCD\u200C\u0C97\u0CC6 \u0CB8\u0CCD\u0CB5\u0CBE\u0C97\u0CA4.',
+  'hi-en': 'Hello bhai, kaise ho? Main TTS Engine bol raha hoon.'
+};
+
+var API = window.location.origin;
+
+function log(level, msg, detail) {
+  var panel = document.getElementById('logPanel');
+  var ts = new Date().toISOString().substr(11, 12);
+  var entry = document.createElement('div');
+  entry.className = 'log-entry';
+  entry.innerHTML = '<span class="ts">' + ts + '</span> ' +
+    '<span class="level-' + level + '">[' + level.toUpperCase() + ']</span> ' +
+    '<span class="msg">' + msg + '</span>' +
+    (detail ? ' <span class="detail">' + detail + '</span>' : '');
+  panel.appendChild(entry);
+  panel.scrollTop = panel.scrollHeight;
+}
+
+function clearLogs() {
+  document.getElementById('logPanel').innerHTML = '';
+  log('info', 'Logs cleared');
+}
+
+document.querySelectorAll('.preset').forEach(function(el) {
+  el.addEventListener('click', function() {
+    var lang = el.dataset.lang;
+    document.getElementById('text').value = PRESETS[lang] || '';
+    document.getElementById('lang').value = lang;
+    log('info', 'Preset loaded: ' + lang);
+  });
+});
+
+async function loadVoices() {
+  try {
+    var res = await fetch(API + '/v1/voices');
+    var data = await res.json();
+    var sel = document.getElementById('voice');
+    sel.innerHTML = '<option value="">Auto (by language)</option>';
+    if (data.voices) {
+      data.voices.forEach(function(v) {
+        var opt = document.createElement('option');
+        opt.value = v.id;
+        opt.textContent = v.name + ' (' + v.language + ', ' + v.gender + ')';
+        sel.appendChild(opt);
+      });
+    }
+    log('info', 'Loaded ' + (data.voices || []).length + ' voices');
+  } catch (e) {
+    log('error', 'Failed to load voices: ' + e.message);
+  }
+}
+
+async function checkHealth() {
+  var ind = document.getElementById('serverIndicator');
+  var status = document.getElementById('serverStatus');
+  try {
+    var res = await fetch(API + '/health');
+    var data = await res.json();
+    ind.className = 'indicator ok';
+    status.textContent = 'Server: ' + data.status + ' (v' + data.version + ')';
+    log('success', 'Server healthy', JSON.stringify(data));
+  } catch (e) {
+    ind.className = 'indicator err';
+    status.textContent = 'Server unreachable';
+    log('error', 'Health check failed: ' + e.message);
+  }
+}
+
+function drawWaveform(audioBuffer) {
+  var canvas = document.getElementById('waveCanvas');
+  var ctx = canvas.getContext('2d');
+  canvas.width = canvas.offsetWidth * 2;
+  canvas.height = canvas.offsetHeight * 2;
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  var data = audioBuffer.getChannelData(0);
+  var step = Math.ceil(data.length / canvas.width);
+  var mid = canvas.height / 2;
+  ctx.strokeStyle = '#3b82f6';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  for (var i = 0; i < canvas.width; i++) {
+    var min = 1, max = -1;
+    for (var j = 0; j < step; j++) {
+      var idx = i * step + j;
+      if (idx < data.length) {
+        if (data[idx] < min) min = data[idx];
+        if (data[idx] > max) max = data[idx];
+      }
+    }
+    ctx.moveTo(i, mid + min * mid);
+    ctx.lineTo(i, mid + max * mid);
+  }
+  ctx.stroke();
+}
+
+async function synthesize() {
+  var text = document.getElementById('text').value.trim();
+  if (!text) { log('warn', 'No text entered'); return; }
+
+  var lang = document.getElementById('lang').value;
+  var voice = document.getElementById('voice').value;
+  var speed = parseFloat(document.getElementById('speed').value);
+
+  var btn = document.getElementById('synthBtn');
+  btn.disabled = true;
+  btn.innerHTML = '<span class="spinner"></span> Synthesizing...';
+  document.getElementById('statusMsg').innerHTML = '<span class="spinner"></span> Synthesizing...';
+  document.getElementById('audioPlayer').style.display = 'none';
+  document.getElementById('metaPanel').style.display = 'none';
+
+  log('info', 'Starting synthesis', 'lang=' + lang + ' voice=' + (voice||'auto') + ' speed=' + speed + ' chars=' + text.length);
+
+  var startTime = performance.now();
+
+  try {
+    var body = {
+      text: text,
+      language: lang,
+      sample_rate: 24000,
+      output_format: 'wav',
+      emotion: { speed: speed }
+    };
+    if (voice) body.voice_id = voice;
+
+    log('info', 'POST /v1/synthesize', JSON.stringify(body).substring(0, 200));
+
+    var res = await fetch(API + '/v1/synthesize', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    });
+
+    var latencyMs = Math.round(performance.now() - startTime);
+    var requestId = res.headers.get('X-Request-ID') || 'unknown';
+    var serverLatency = res.headers.get('X-Latency-Ms') || '?';
+
+    if (!res.ok) {
+      var errText = await res.text();
+      throw new Error('HTTP ' + res.status + ': ' + errText);
+    }
+
+    var blob = await res.blob();
+    log('success', 'Audio received', 'size=' + blob.size + 'B latency=' + latencyMs + 'ms server=' + serverLatency + 'ms id=' + requestId);
+
+    var url = URL.createObjectURL(blob);
+    var player = document.getElementById('audioPlayer');
+    player.src = url;
+    player.style.display = 'block';
+    player.play();
+
+    var arrayBuf = await blob.arrayBuffer();
+    var audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    var audioBuffer = await audioCtx.decodeAudioData(arrayBuf);
+    drawWaveform(audioBuffer);
+
+    document.getElementById('metaPanel').style.display = 'grid';
+    document.getElementById('metaLatency').textContent = latencyMs + 'ms';
+    document.getElementById('metaDuration').textContent = audioBuffer.duration.toFixed(2) + 's';
+    document.getElementById('metaSampleRate').textContent = audioBuffer.sampleRate + 'Hz';
+    document.getElementById('metaVoice').textContent = voice || 'auto';
+    document.getElementById('metaSize').textContent = (blob.size / 1024).toFixed(1) + 'KB';
+    document.getElementById('metaSamples').textContent = audioBuffer.length.toLocaleString();
+    document.getElementById('statusMsg').textContent = 'Synthesis complete - ' + audioBuffer.duration.toFixed(2) + 's audio';
+
+    log('success', 'Playback started', 'duration=' + audioBuffer.duration.toFixed(2) + 's rate=' + audioBuffer.sampleRate + 'Hz');
+  } catch (e) {
+    log('error', 'Synthesis failed', e.message);
+    document.getElementById('statusMsg').textContent = 'Error: ' + e.message;
+  } finally {
+    btn.disabled = false;
+    btn.innerHTML = '&#9654; Synthesize';
+  }
+}
+
+checkHealth();
+loadVoices();
+log('info', 'Debug console initialized', 'server=' + API);
+
+document.getElementById('text').addEventListener('keydown', function(e) {
+  if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); synthesize(); }
+});
+</script>
+</body>
+</html>
