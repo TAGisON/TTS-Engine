@@ -8,8 +8,9 @@ import (
 )
 
 // ApplyVoiceTransform modifies Piper output audio to match a custom voice profile.
+// Uses conservative transforms to preserve speech quality while approximating voice characteristics.
 func ApplyVoiceTransform(samples []float32, sampleRate int, profile *VoiceProfile) []float32 {
-	if profile == nil || profile.Status != "ready" {
+	if profile == nil || profile.Status != "trained" {
 		return samples
 	}
 
@@ -17,24 +18,42 @@ func ApplyVoiceTransform(samples []float32, sampleRate int, profile *VoiceProfil
 	result := make([]float32, len(samples))
 	copy(result, samples)
 
-	// Step 1: Pitch shift
-	if params.PitchShiftSemitones != 0 {
-		result = pitchShift(result, sampleRate, params.PitchShiftSemitones)
+	// Step 1: Gentle pitch shift (clamp to ±4 semitones for quality)
+	pitchShift := params.PitchShiftSemitones
+	if pitchShift > 4.0 {
+		pitchShift = 4.0
+	}
+	if pitchShift < -4.0 {
+		pitchShift = -4.0
+	}
+	if math.Abs(pitchShift) > 0.5 { // Only shift if meaningful
+		result = pitchShiftAudio(result, sampleRate, pitchShift)
 	}
 
-	// Step 2: Energy/volume adjustment
-	if params.EnergyScale != 0 && params.EnergyScale != 1.0 {
+	// Step 2: Energy/volume adjustment (keep close to 1.0)
+	energyScale := params.EnergyScale
+	if energyScale < 0.7 {
+		energyScale = 0.7
+	}
+	if energyScale > 1.5 {
+		energyScale = 1.5
+	}
+	if energyScale != 0 && math.Abs(energyScale-1.0) > 0.05 {
 		for i := range result {
-			result[i] *= float32(params.EnergyScale)
+			result[i] *= float32(energyScale)
 		}
 	}
 
-	// Step 3: Breathiness (add slight noise for breathy voices)
-	if params.BreathinessMix > 0.05 {
-		result = addBreathiness(result, sampleRate, params.BreathinessMix)
+	// Step 3: Slight breathiness (very conservative)
+	breathiness := params.BreathinessMix
+	if breathiness > 0.2 {
+		breathiness = 0.2 // cap breathiness
+	}
+	if breathiness > 0.05 {
+		result = addBreathiness(result, sampleRate, breathiness)
 	}
 
-	// Step 4: Spectral envelope matching (approximate formant shifting)
+	// Step 4: Spectral envelope matching (gentle, 10% blend)
 	if len(profile.Characteristics.SpectralEnvelope) > 0 {
 		result = applySpectralShaping(result, sampleRate, profile.Characteristics.SpectralEnvelope)
 	}
@@ -45,8 +64,8 @@ func ApplyVoiceTransform(samples []float32, sampleRate int, profile *VoiceProfil
 	return result
 }
 
-// pitchShift shifts pitch by the given number of semitones using PSOLA-like approach.
-func pitchShift(samples []float32, sampleRate int, semitones float64) []float32 {
+// pitchShiftAudio shifts pitch by the given number of semitones using PSOLA-like approach.
+func pitchShiftAudio(samples []float32, sampleRate int, semitones float64) []float32 {
 	if len(samples) == 0 || semitones == 0 {
 		return samples
 	}
@@ -267,8 +286,8 @@ func applySpectralShaping(samples []float32, sampleRate int, targetEnvelope []fl
 			continue
 		}
 
-		// Mild spectral shaping (blend 20% toward target)
-		blendFactor := 0.2
+		// Mild spectral shaping (blend 10% toward target — very conservative)
+		blendFactor := 0.1
 		for b := 0; b < numBands; b++ {
 			targetNorm := targetEnvelope[b] / targetMax
 			currentNorm := currentEnvelope[b] / currentMax
@@ -278,11 +297,11 @@ func applySpectralShaping(samples []float32, sampleRate int, targetEnvelope []fl
 			}
 
 			gain := 1.0 + blendFactor*(targetNorm/currentNorm-1.0)
-			if gain > 2.0 {
-				gain = 2.0
+			if gain > 1.5 {
+				gain = 1.5
 			}
-			if gain < 0.3 {
-				gain = 0.3
+			if gain < 0.6 {
+				gain = 0.6
 			}
 
 			// Apply gain to samples in this band's frequency range

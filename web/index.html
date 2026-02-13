@@ -102,6 +102,7 @@ select:focus,input:focus{outline:none;border-color:var(--accent)}
 
 <div class="tabs">
   <button class="tab active" onclick="switchTab('realtime')">🎙️ Real-time</button>
+  <button class="tab" onclick="switchTab('voices')">🎭 Custom Voices</button>
   <button class="tab" onclick="switchTab('api')">📡 API Test</button>
   <button class="tab" onclick="switchTab('streaming')">🔄 WebSocket Stream</button>
   <button class="tab" onclick="switchTab('languages')">🌏 All Languages</button>
@@ -135,6 +136,7 @@ select:focus,input:focus{outline:none;border-color:var(--accent)}
           <label>Voice</label>
           <select id="rtVoice">
             <option value="">Auto (by language)</option>
+            <optgroup label="Preset Voices">
             <option value="en_US-lessac-medium">Lessac (EN Female)</option>
             <option value="en_US-ryan-medium">Ryan (EN Male)</option>
             <option value="hi_IN-pratham-medium">Pratham (HI Male)</option>
@@ -143,6 +145,9 @@ select:focus,input:focus{outline:none;border-color:var(--accent)}
             <option value="te_IN-maya-medium">Maya (TE Female)</option>
             <option value="te_IN-venkatesh-medium">Venkatesh (TE Male)</option>
             <option value="ne_NP-google-medium">Nepali Google (NE/MR/GU)</option>
+            </optgroup>
+            <optgroup id="rtCustomVoiceGroup" label="Custom Voices">
+            </optgroup>
           </select>
         </div>
         <div class="form-group">
@@ -196,6 +201,158 @@ select:focus,input:focus{outline:none;border-color:var(--accent)}
         <div class="meta-item"><div class="label">Duration</div><div class="val" id="metaDuration">—</div></div>
         <div class="meta-item"><div class="label">Backend</div><div class="val">Piper</div></div>
       </div>
+    </div>
+  </div>
+</div>
+
+<!-- ==================== CUSTOM VOICES TAB ==================== -->
+<div id="panel-voices" class="panel">
+  <div class="main-grid">
+    <div class="card">
+      <h2>📤 Upload Reference Audio</h2>
+      <p style="color:var(--muted);font-size:0.82rem;margin-bottom:12px;line-height:1.5">
+        Upload an MP3 or WAV file of a human voice. The system will analyze pitch, speaking rate,
+        spectral characteristics, and create a voice profile that can be used across all 9 languages.
+      </p>
+      <div class="form-row">
+        <div class="form-group">
+          <label>Voice ID</label>
+          <input type="text" id="cvVoiceID" placeholder="e.g. my-hindi-voice">
+        </div>
+        <div class="form-group">
+          <label>Voice Name</label>
+          <input type="text" id="cvVoiceName" placeholder="e.g. Hindi Male Speaker">
+        </div>
+      </div>
+
+      <div style="margin-top:14px">
+        <label style="font-size:0.7rem;color:var(--muted);text-transform:uppercase;letter-spacing:0.5px;font-weight:600;display:block;margin-bottom:6px">Audio File (MP3/WAV)</label>
+        <div id="cvDropZone" style="border:2px dashed var(--border);border-radius:12px;padding:30px;text-align:center;cursor:pointer;transition:all 0.2s;background:var(--bg)" ondragover="event.preventDefault();this.style.borderColor='var(--accent)'" ondragleave="this.style.borderColor='var(--border)'" ondrop="handleFileDrop(event)" onclick="document.getElementById('cvFileInput').click()">
+          <div style="font-size:2rem;margin-bottom:8px">🎤</div>
+          <div style="color:var(--muted);font-size:0.85rem">Drag & drop audio file or click to browse</div>
+          <div id="cvFileName" style="color:var(--accent);font-size:0.85rem;margin-top:8px;display:none"></div>
+        </div>
+        <input type="file" id="cvFileInput" accept=".mp3,.wav,.ogg,.m4a" style="display:none" onchange="handleFileSelect(this)">
+      </div>
+
+      <div style="margin-top:10px">
+        <label style="font-size:0.7rem;color:var(--muted);text-transform:uppercase;letter-spacing:0.5px;font-weight:600;display:block;margin-bottom:6px">Or Use Project File</label>
+        <div class="chips">
+          <span class="chip" onclick="useProjectFile('human-hindi-sound.mp3')">human-hindi-sound.mp3</span>
+          <span class="chip" onclick="useProjectFile('Hindi male voiceover sample.mp3')">Hindi male voiceover sample.mp3</span>
+        </div>
+      </div>
+
+      <div style="margin-top:14px;display:flex;gap:10px">
+        <button class="btn btn-primary" id="cvUploadBtn" onclick="uploadVoice()">📤 Upload & Register</button>
+      </div>
+      <div id="cvUploadStatus" class="status-msg" style="margin-top:8px">Ready to upload</div>
+    </div>
+
+    <div class="card">
+      <h2>🧠 Train & Analyze</h2>
+      <p style="color:var(--muted);font-size:0.82rem;margin-bottom:12px;line-height:1.5">
+        After uploading, train the voice profile. This analyzes pitch, formants, spectral envelope,
+        noise cancellation, and creates Piper synthesis parameters to replicate the voice.
+      </p>
+      <div class="form-row">
+        <div class="form-group">
+          <label>Voice ID to Train</label>
+          <select id="cvTrainSelect">
+            <option value="">Select uploaded voice...</option>
+          </select>
+        </div>
+      </div>
+      <div style="margin-top:14px;display:flex;gap:10px">
+        <button class="btn btn-primary" onclick="trainVoice()">🧠 Train Voice Profile</button>
+        <button class="btn btn-ghost" onclick="refreshVoiceProfiles()">🔄 Refresh</button>
+      </div>
+
+      <div id="cvTrainStatus" class="status-msg" style="margin-top:8px">Select a voice to train</div>
+
+      <!-- Training Results -->
+      <div id="cvTrainResults" style="display:none;margin-top:16px">
+        <h2 style="margin-bottom:10px">📊 Voice Analysis Results</h2>
+        <div class="meta-grid">
+          <div class="meta-item"><div class="label">Quality</div><div class="val" id="cvQuality">—</div></div>
+          <div class="meta-item"><div class="label">Clarity</div><div class="val" id="cvClarity">—</div></div>
+          <div class="meta-item"><div class="label">Consistency</div><div class="val" id="cvConsistency">—</div></div>
+          <div class="meta-item"><div class="label">Noise</div><div class="val" id="cvNoise">—</div></div>
+          <div class="meta-item"><div class="label">Pitch</div><div class="val" id="cvPitch">—</div></div>
+          <div class="meta-item"><div class="label">Gender</div><div class="val" id="cvGender">—</div></div>
+          <div class="meta-item"><div class="label">Speed</div><div class="val" id="cvSpeed">—</div></div>
+          <div class="meta-item"><div class="label">Duration</div><div class="val" id="cvDuration">—</div></div>
+          <div class="meta-item"><div class="label">SNR Before</div><div class="val" id="cvSNRBefore">—</div></div>
+          <div class="meta-item"><div class="label">SNR After</div><div class="val" id="cvSNRAfter">—</div></div>
+          <div class="meta-item"><div class="label">Model</div><div class="val" id="cvModel">—</div></div>
+          <div class="meta-item"><div class="label">Pitch Shift</div><div class="val" id="cvPitchShift">—</div></div>
+        </div>
+        <div id="cvWarnings" style="margin-top:8px;font-size:0.8rem;color:var(--warn)"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Voice Profiles List -->
+  <div class="card" style="margin-top:20px">
+    <h2>🎭 Custom Voice Profiles</h2>
+    <div id="cvProfilesList" style="margin-top:10px">
+      <div style="color:var(--muted);text-align:center;padding:20px">No custom voices yet. Upload and train a voice above.</div>
+    </div>
+  </div>
+
+  <!-- Test Custom Voice -->
+  <div class="card" style="margin-top:20px">
+    <h2>🔊 Test Custom Voice</h2>
+    <div class="form-row">
+      <div class="form-group" style="flex:2">
+        <label>Test Text</label>
+        <input type="text" id="cvTestText" value="Hello, this is a test of my custom voice profile." style="width:100%">
+      </div>
+      <div class="form-group">
+        <label>Voice Profile</label>
+        <select id="cvTestVoice">
+          <option value="">Select voice...</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label>Language</label>
+        <select id="cvTestLang">
+          <option value="en">English</option>
+          <option value="hi">Hindi</option>
+          <option value="te">Telugu</option>
+          <option value="bn">Bengali</option>
+          <option value="ta">Tamil</option>
+          <option value="kn">Kannada</option>
+          <option value="mr">Marathi</option>
+          <option value="gu">Gujarati</option>
+          <option value="pa">Panjabi</option>
+        </select>
+      </div>
+    </div>
+    <div style="margin-top:10px;display:flex;gap:10px;align-items:center">
+      <button class="btn btn-primary" onclick="testCustomVoice()">🔊 Test Voice</button>
+      <span id="cvTestStatus" class="status-msg">Select a trained voice to test</span>
+    </div>
+    <div style="margin-top:8px">
+      <audio id="cvTestAudio" controls style="display:none;width:100%"></audio>
+      <div id="cvTestMeta" class="meta-grid" style="display:none;margin-top:8px">
+        <div class="meta-item"><div class="label">Similarity</div><div class="val" id="cvSimilarity">—</div></div>
+        <div class="meta-item"><div class="label">Latency</div><div class="val" id="cvTestLatency">—</div></div>
+        <div class="meta-item"><div class="label">Size</div><div class="val" id="cvTestSize">—</div></div>
+      </div>
+    </div>
+
+    <h2 style="margin-top:20px">🌏 Test Across Languages</h2>
+    <div class="chips" style="margin-top:6px">
+      <span class="chip" onclick="testCustomLang('hi','नमस्ते, मेरा नाम प्रथम है।')">Hindi</span>
+      <span class="chip" onclick="testCustomLang('en','Hello, welcome to the voice cloning test.')">English</span>
+      <span class="chip" onclick="testCustomLang('te','నమస్కారం, నేను తెలుగులో మాట్లాడుతున్నాను.')">Telugu</span>
+      <span class="chip" onclick="testCustomLang('bn','নমস্কার, আমি বাংলায় কথা বলছি।')">Bengali</span>
+      <span class="chip" onclick="testCustomLang('ta','வணக்கம், நான் தமிழில் பேசுகிறேன்.')">Tamil</span>
+      <span class="chip" onclick="testCustomLang('kn','ನಮಸ್ಕಾರ, ನಾನು ಕನ್ನಡದಲ್ಲಿ ಮಾತನಾಡುತ್ತಿದ್ದೇನೆ.')">Kannada</span>
+      <span class="chip" onclick="testCustomLang('mr','नमस्कार, मी मराठीत बोलत आहे.')">Marathi</span>
+      <span class="chip" onclick="testCustomLang('gu','નમસ્તે, હું ગુજરાતીમાં વાત કરું છું.')">Gujarati</span>
+      <span class="chip" onclick="testCustomLang('pa','ਸਤ ਸ੍ਰੀ ਅਕਾਲ, ਮੈਂ ਪੰਜਾਬੀ ਵਿੱਚ ਬੋਲ ਰਿਹਾ ਹਾਂ।')">Panjabi</span>
     </div>
   </div>
 </div>
@@ -421,7 +578,11 @@ async function speakRealtime() {
 
   try {
     const body = { text, language: lang, output_format: 'wav', sample_rate: 22050 };
-    if (voice) body.voice_id = voice;
+    if (voice.startsWith('custom:')) {
+      body.custom_voice_id = voice.replace('custom:', '');
+    } else if (voice) {
+      body.voice_id = voice;
+    }
     if (emotion !== 'neutral') body.emotion = { label: emotion };
 
     const res = await fetch(`${HTTP_BASE}/v1/synthesize`, {
@@ -452,12 +613,20 @@ async function speakRealtime() {
     document.getElementById('metaSamples').textContent = Math.round(blob.size / 2);
     document.getElementById('metaDuration').textContent = (blob.size / 2 / 22050).toFixed(1) + 's';
 
+    // Show custom voice info
+    const cvID = res.headers.get('X-Custom-Voice-ID');
+    const cvSim = res.headers.get('X-Voice-Similarity');
+    if (cvID) {
+      setStatus('rtStatus', `✅ Done in ${Math.round(latency)}ms — Custom Voice: ${cvID}, Similarity: ${(parseFloat(cvSim||0)*100).toFixed(0)}%`, 'success');
+    } else {
+      setStatus('rtStatus', `✅ Done in ${Math.round(latency)}ms — ${(blob.size/1024).toFixed(1)}KB`, 'success');
+    }
+
     // Draw waveform
     const canvas = document.getElementById('rtWaveform');
     canvas.style.display = 'block';
     drawWaveform(canvas, await blob.arrayBuffer());
 
-    setStatus('rtStatus', `✅ Done in ${Math.round(latency)}ms — ${(blob.size/1024).toFixed(1)}KB`, 'success');
     log(`Realtime: ${lang} "${text.substring(0,50)}..." → ${Math.round(latency)}ms`, 'success');
 
   } catch (e) {
@@ -657,6 +826,12 @@ function wsStream() {
     emotion: { label: document.getElementById('wsEmotion').value }
   };
 
+  // Handle custom voice in WS
+  if (req.voice_id && req.voice_id.startsWith('custom:')) {
+    req.custom_voice_id = req.voice_id.replace('custom:', '');
+    req.voice_id = '';
+  }
+
   ws.send(JSON.stringify(req));
   log('WS stream request: ' + text.substring(0, 60), 'info');
 }
@@ -758,6 +933,299 @@ async function testLanguage(idx) {
   }
 }
 
+// ======== CUSTOM VOICES ========
+let customVoiceFile = null;
+
+function handleFileDrop(e) {
+  e.preventDefault();
+  e.stopPropagation();
+  const dt = e.dataTransfer;
+  if (dt.files.length > 0) {
+    customVoiceFile = dt.files[0];
+    document.getElementById('cvFileName').textContent = customVoiceFile.name;
+    document.getElementById('cvFileName').style.display = 'block';
+    document.getElementById('cvDropZone').style.borderColor = 'var(--accent)';
+    log('Custom voice file selected: ' + customVoiceFile.name, 'info');
+  }
+}
+
+function handleFileSelect(input) {
+  if (input.files.length > 0) {
+    customVoiceFile = input.files[0];
+    document.getElementById('cvFileName').textContent = customVoiceFile.name;
+    document.getElementById('cvFileName').style.display = 'block';
+    document.getElementById('cvDropZone').style.borderColor = 'var(--accent)';
+    log('Custom voice file selected: ' + customVoiceFile.name, 'info');
+  }
+}
+
+function useProjectFile(filename) {
+  customVoiceFile = null; // using file_path mode
+  document.getElementById('cvFileName').textContent = '📂 ' + filename;
+  document.getElementById('cvFileName').style.display = 'block';
+  document.getElementById('cvDropZone').style.borderColor = 'var(--success)';
+  document.getElementById('cvFileName').dataset.projectFile = filename;
+  if (!document.getElementById('cvVoiceID').value) {
+    document.getElementById('cvVoiceID').value = filename.replace(/[^a-zA-Z0-9]/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '').toLowerCase();
+  }
+  if (!document.getElementById('cvVoiceName').value) {
+    document.getElementById('cvVoiceName').value = filename.replace(/\.[^.]+$/, '');
+  }
+  log('Using project file: ' + filename, 'info');
+}
+
+async function uploadVoice() {
+  const voiceID = document.getElementById('cvVoiceID').value.trim();
+  const voiceName = document.getElementById('cvVoiceName').value.trim();
+  if (!voiceID) { setStatus('cvUploadStatus', '❌ Voice ID is required', 'error'); return; }
+  if (!voiceName) { setStatus('cvUploadStatus', '❌ Voice Name is required', 'error'); return; }
+
+  const projectFile = document.getElementById('cvFileName').dataset?.projectFile;
+  if (!customVoiceFile && !projectFile) {
+    setStatus('cvUploadStatus', '❌ Select an audio file or use a project file', 'error');
+    return;
+  }
+
+  setStatus('cvUploadStatus', '⏳ Uploading audio...', '');
+  document.getElementById('cvUploadBtn').disabled = true;
+
+  try {
+    let res;
+    if (customVoiceFile) {
+      const formData = new FormData();
+      formData.append('audio', customVoiceFile);
+      formData.append('voice_id', voiceID);
+      formData.append('voice_name', voiceName);
+      res = await fetch(`${HTTP_BASE}/v1/voices/custom/upload`, { method: 'POST', body: formData });
+    } else {
+      res = await fetch(`${HTTP_BASE}/v1/voices/custom/upload`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ voice_id: voiceID, voice_name: voiceName, file_path: projectFile })
+      });
+    }
+
+    if (!res.ok) throw new Error(await res.text());
+
+    const data = await res.json();
+    setStatus('cvUploadStatus', `✅ Uploaded! Profile: ${data.voice_id} — Status: ${data.status}`, 'success');
+    log(`Custom voice uploaded: ${voiceID} (${voiceName})`, 'success');
+    refreshVoiceProfiles();
+  } catch (e) {
+    setStatus('cvUploadStatus', '❌ ' + e.message, 'error');
+    log('Upload error: ' + e.message, 'error');
+  } finally {
+    document.getElementById('cvUploadBtn').disabled = false;
+  }
+}
+
+async function trainVoice() {
+  const voiceID = document.getElementById('cvTrainSelect').value;
+  if (!voiceID) { setStatus('cvTrainStatus', '❌ Select a voice to train', 'error'); return; }
+
+  setStatus('cvTrainStatus', '⏳ Training... analyzing pitch, formants, spectral envelope, noise cancellation...', '');
+  document.getElementById('cvTrainResults').style.display = 'none';
+
+  try {
+    const res = await fetch(`${HTTP_BASE}/v1/voices/custom/train`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ voice_id: voiceID })
+    });
+
+    if (!res.ok) throw new Error(await res.text());
+
+    const data = await res.json();
+    const profile = data.profile || data;
+    setStatus('cvTrainStatus', `✅ Training complete! Quality: ${(profile.quality?.overall_score || 0).toFixed(0)}%`, 'success');
+    log(`Voice trained: ${voiceID} — quality ${(profile.quality?.overall_score || 0).toFixed(0)}%`, 'success');
+
+    // Populate results
+    const q = profile.quality || {};
+    const c = profile.characteristics || {};
+    const p = profile.piper_params || {};
+    document.getElementById('cvQuality').textContent = (q.overall_score || 0).toFixed(0) + '%';
+    document.getElementById('cvClarity').textContent = (q.clarity_score || 0).toFixed(0) + '%';
+    document.getElementById('cvConsistency').textContent = (q.consistency_score || 0).toFixed(0) + '%';
+    document.getElementById('cvNoise').textContent = (q.noise_level || 0).toFixed(0) + '%';
+    document.getElementById('cvPitch').textContent = (c.mean_pitch_hz || 0).toFixed(0) + ' Hz';
+    document.getElementById('cvGender').textContent = c.gender_estimate || '—';
+    document.getElementById('cvSpeed').textContent = (c.speaking_rate || 0).toFixed(1) + ' syl/s';
+    document.getElementById('cvDuration').textContent = (profile.duration_sec || 0).toFixed(1) + 's';
+    document.getElementById('cvSNRBefore').textContent = (profile.original_snr || 0).toFixed(1) + ' dB';
+    document.getElementById('cvSNRAfter').textContent = (profile.cleaned_snr || 0).toFixed(1) + ' dB';
+    document.getElementById('cvModel').textContent = p.preferred_model || '—';
+    document.getElementById('cvPitchShift').textContent = (p.pitch_shift_semitones || 0).toFixed(1) + ' st';
+
+    const warnings = q.warnings || [];
+    document.getElementById('cvWarnings').textContent = warnings.length > 0 ? '⚠️ ' + warnings.join(' | ') : '';
+
+    document.getElementById('cvTrainResults').style.display = 'block';
+    refreshVoiceProfiles();
+  } catch (e) {
+    setStatus('cvTrainStatus', '❌ ' + e.message, 'error');
+    log('Training error: ' + e.message, 'error');
+  }
+}
+
+async function refreshVoiceProfiles() {
+  try {
+    const res = await fetch(`${HTTP_BASE}/v1/voices/custom`);
+    if (!res.ok) return;
+    const data = await res.json();
+    const profiles = data.custom_voices || data.profiles || [];
+
+    // Update train select
+    const trainSel = document.getElementById('cvTrainSelect');
+    trainSel.innerHTML = '<option value="">Select uploaded voice...</option>';
+    profiles.forEach(p => {
+      trainSel.innerHTML += `<option value="${p.id}" ${p.status === 'trained' ? 'style="color:var(--success)"' : ''}>${p.name} (${p.id}) — ${p.status}</option>`;
+    });
+
+    // Update test select
+    const testSel = document.getElementById('cvTestVoice');
+    testSel.innerHTML = '<option value="">Select voice...</option>';
+    profiles.filter(p => p.status === 'trained').forEach(p => {
+      testSel.innerHTML += `<option value="${p.id}">${p.name} (${p.id})</option>`;
+    });
+
+    // Update voice selectors in other tabs
+    updateCustomVoiceSelectors(profiles.filter(p => p.status === 'trained'));
+
+    // Build profile cards
+    const list = document.getElementById('cvProfilesList');
+    if (profiles.length === 0) {
+      list.innerHTML = '<div style="color:var(--muted);text-align:center;padding:20px">No custom voices yet. Upload and train a voice above.</div>';
+      return;
+    }
+
+    list.innerHTML = '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(360px,1fr));gap:14px">' +
+      profiles.map(p => {
+        const q = p.quality || {};
+        const c = p.characteristics || {};
+        const pp = p.piper_params || {};
+        const statusColor = p.status === 'trained' ? 'var(--success)' : p.status === 'uploaded' ? 'var(--warn)' : 'var(--muted)';
+        const qualBadge = p.status === 'trained' ? `<span style="background:rgba(52,211,153,0.15);color:var(--success);padding:2px 8px;border-radius:8px;font-size:0.7rem;font-weight:600">${(q.overall_score||0).toFixed(0)}%</span>` : '';
+
+        return `<div style="background:var(--card);border:1px solid var(--border);border-radius:12px;padding:16px">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+            <div>
+              <span style="font-weight:700;font-size:1rem">${p.name || p.id}</span>
+              <span style="color:${statusColor};font-size:0.75rem;margin-left:8px;font-weight:600">${p.status}</span>
+              ${qualBadge}
+            </div>
+            <button class="btn btn-ghost" style="color:var(--error);font-size:0.75rem;padding:4px 10px" onclick="deleteVoice('${p.id}')">🗑️</button>
+          </div>
+          <div style="font-size:0.7rem;color:var(--muted);margin-bottom:8px">ID: ${p.id}</div>
+          ${p.status === 'trained' ? `
+            <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;font-size:0.75rem">
+              <div style="background:var(--bg);padding:6px 8px;border-radius:6px"><span style="color:var(--muted)">Pitch</span><br><span style="color:var(--accent);font-weight:600">${(c.mean_pitch_hz||0).toFixed(0)} Hz</span></div>
+              <div style="background:var(--bg);padding:6px 8px;border-radius:6px"><span style="color:var(--muted)">Gender</span><br><span style="color:var(--accent);font-weight:600">${c.gender_estimate || '—'}</span></div>
+              <div style="background:var(--bg);padding:6px 8px;border-radius:6px"><span style="color:var(--muted)">Speed</span><br><span style="color:var(--accent);font-weight:600">${(c.speaking_rate||0).toFixed(1)} syl/s</span></div>
+              <div style="background:var(--bg);padding:6px 8px;border-radius:6px"><span style="color:var(--muted)">Model</span><br><span style="color:var(--accent);font-weight:600">${pp.preferred_model || '—'}</span></div>
+              <div style="background:var(--bg);padding:6px 8px;border-radius:6px"><span style="color:var(--muted)">SNR</span><br><span style="color:var(--accent);font-weight:600">${(p.cleaned_snr||0).toFixed(1)} dB</span></div>
+              <div style="background:var(--bg);padding:6px 8px;border-radius:6px"><span style="color:var(--muted)">Quality</span><br><span style="color:var(--accent);font-weight:600">${(q.overall_score||0).toFixed(0)}%</span></div>
+            </div>
+          ` : '<div style="color:var(--warn);font-size:0.8rem;margin-top:6px">⏳ Not yet trained — click Train above</div>'}
+        </div>`;
+      }).join('') + '</div>';
+
+  } catch (e) {
+    log('Failed to refresh voice profiles: ' + e.message, 'error');
+  }
+}
+
+function updateCustomVoiceSelectors(trainedProfiles) {
+  // Update realtime tab optgroup
+  const rtGroup = document.getElementById('rtCustomVoiceGroup');
+  if (rtGroup) {
+    rtGroup.innerHTML = '';
+    trainedProfiles.forEach(p => {
+      rtGroup.innerHTML += `<option value="custom:${p.id}">🎭 ${p.name || p.id}</option>`;
+    });
+  }
+
+  // Update WS voice selector
+  const wsVoice = document.getElementById('wsVoice');
+  if (wsVoice) {
+    let wsGroup = wsVoice.querySelector('optgroup[label="Custom Voices"]');
+    if (!wsGroup) {
+      wsGroup = document.createElement('optgroup');
+      wsGroup.label = 'Custom Voices';
+      wsVoice.appendChild(wsGroup);
+    }
+    wsGroup.innerHTML = '';
+    trainedProfiles.forEach(p => {
+      wsGroup.innerHTML += `<option value="custom:${p.id}">🎭 ${p.name || p.id}</option>`;
+    });
+  }
+}
+
+async function testCustomVoice() {
+  const voiceID = document.getElementById('cvTestVoice').value;
+  const text = document.getElementById('cvTestText').value.trim();
+  const lang = document.getElementById('cvTestLang').value;
+
+  if (!voiceID) { setStatus('cvTestStatus', '❌ Select a trained voice', 'error'); return; }
+  if (!text) { setStatus('cvTestStatus', '❌ Enter test text', 'error'); return; }
+
+  setStatus('cvTestStatus', '⏳ Synthesizing with custom voice...', '');
+  const start = performance.now();
+
+  try {
+    const res = await fetch(`${HTTP_BASE}/v1/voices/custom/test`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ voice_id: voiceID, text, language: lang })
+    });
+
+    if (!res.ok) throw new Error(await res.text());
+
+    const latency = performance.now() - start;
+    const blob = await res.blob();
+    const audio = document.getElementById('cvTestAudio');
+    audio.src = URL.createObjectURL(blob);
+    audio.style.display = 'block';
+    audio.play();
+
+    const similarity = res.headers.get('X-Voice-Similarity') || '0';
+    document.getElementById('cvTestMeta').style.display = 'grid';
+    document.getElementById('cvSimilarity').textContent = (parseFloat(similarity) * 100).toFixed(0) + '%';
+    document.getElementById('cvTestLatency').textContent = Math.round(latency) + 'ms';
+    document.getElementById('cvTestSize').textContent = (blob.size / 1024).toFixed(1) + 'KB';
+
+    setStatus('cvTestStatus', `✅ Done in ${Math.round(latency)}ms — Similarity: ${(parseFloat(similarity)*100).toFixed(0)}%`, 'success');
+    log(`Custom voice test: ${voiceID} [${lang}] → ${Math.round(latency)}ms, similarity ${(parseFloat(similarity)*100).toFixed(0)}%`, 'success');
+  } catch (e) {
+    setStatus('cvTestStatus', '❌ ' + e.message, 'error');
+    log('Custom voice test error: ' + e.message, 'error');
+  }
+}
+
+function testCustomLang(lang, text) {
+  document.getElementById('cvTestLang').value = lang;
+  document.getElementById('cvTestText').value = text;
+  const voice = document.getElementById('cvTestVoice').value;
+  if (voice) testCustomVoice();
+}
+
+async function deleteVoice(voiceID) {
+  if (!confirm(`Delete custom voice "${voiceID}"? This cannot be undone.`)) return;
+
+  try {
+    const res = await fetch(`${HTTP_BASE}/v1/voices/custom/delete`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ voice_id: voiceID })
+    });
+    if (!res.ok) throw new Error(await res.text());
+    log(`Custom voice deleted: ${voiceID}`, 'success');
+    refreshVoiceProfiles();
+  } catch (e) {
+    log('Delete error: ' + e.message, 'error');
+  }
+}
+
 // ======== UTILITIES ========
 function setStatus(id, msg, type) {
   const el = document.getElementById(id);
@@ -804,8 +1272,10 @@ function drawWaveform(canvas, arrayBuf) {
 // ======== INIT ========
 window.addEventListener('load', () => {
   fetchHealth();
+  refreshVoiceProfiles();
   log('TTS Engine UI loaded — Offline Piper backend', 'info');
   log('No internet dependency — fully offline TTS', 'info');
+  log('Custom voice cloning available in Custom Voices tab', 'info');
 });
 </script>
 </body>

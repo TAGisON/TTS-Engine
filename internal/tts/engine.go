@@ -22,16 +22,16 @@ import (
 // Engine is the main TTS inference engine (offline, Piper-based).
 // Models are loaded once at startup and shared across requests.
 type Engine struct {
-	cfg            config.TTSConfig
-	logger         *logging.Logger
-	models         map[string]*Model
-	modelsMu       sync.RWMutex
-	workerPool     chan struct{} // semaphore for concurrent inference
-	rng            *rand.Rand
-	piperPath      string // path to piper.exe binary
-	modelDir       string // path to models/ directory
-	projectRoot    string // root of the project
-	voiceProfiles  *VoiceProfileManager // custom voice profile manager
+	cfg           config.TTSConfig
+	logger        *logging.Logger
+	models        map[string]*Model
+	modelsMu      sync.RWMutex
+	workerPool    chan struct{} // semaphore for concurrent inference
+	rng           *rand.Rand
+	piperPath     string               // path to piper.exe binary
+	modelDir      string               // path to models/ directory
+	projectRoot   string               // root of the project
+	voiceProfiles *VoiceProfileManager // custom voice profile manager
 }
 
 // Model represents a loaded TTS model.
@@ -67,13 +67,13 @@ type EmotionParams struct {
 
 // SynthesisResult contains the output of TTS synthesis.
 type SynthesisResult struct {
-	Samples          []float32
-	SampleRate       int
-	Duration         time.Duration
-	ModelTime        time.Duration
-	RequestID        string
-	VoiceSimilarity  float64 // 0-100% similarity to custom voice profile
-	CustomVoiceUsed  string  // custom voice profile ID if used
+	Samples         []float32
+	SampleRate      int
+	Duration        time.Duration
+	ModelTime       time.Duration
+	RequestID       string
+	VoiceSimilarity float64 // 0-100% similarity to custom voice profile
+	CustomVoiceUsed string  // custom voice profile ID if used
 }
 
 // NewEngine creates and initializes the TTS engine, loading all models at startup.
@@ -197,7 +197,7 @@ func (e *Engine) Synthesize(req *SynthesisRequest) (*SynthesisResult, error) {
 	var customVoiceUsed string
 	if req.CustomVoiceID != "" && e.voiceProfiles != nil {
 		profile, err := e.voiceProfiles.GetProfile(req.CustomVoiceID)
-		if err == nil && profile.Status == "ready" {
+		if err == nil && profile.Status == "trained" {
 			e.logger.Info("applying custom voice transform",
 				"voice_id", req.CustomVoiceID,
 				"voice_name", profile.Name,
@@ -334,6 +334,12 @@ func (e *Engine) synthesizeWithPiper(req *SynthesisRequest) ([]float32, int, err
 
 	// Resolve voice model
 	voiceModel := req.VoiceID
+	if voiceModel == "" && req.CustomVoiceID != "" && e.voiceProfiles != nil {
+		// Use custom voice profile's preferred model
+		if profile, err := e.voiceProfiles.GetProfile(req.CustomVoiceID); err == nil && profile.Status == "trained" {
+			voiceModel = profile.PiperParams.PreferredModel
+		}
+	}
 	if voiceModel == "" {
 		voiceModel = voiceForLanguage[req.Language]
 	}
@@ -371,21 +377,51 @@ func (e *Engine) synthesizeWithPiper(req *SynthesisRequest) ([]float32, int, err
 		emotionParams = emotionToPiperArgs["neutral"]
 	}
 
-	// Length scale (speed): lower=faster, higher=slower
+	// Start with emotion params as base
 	lengthScale := emotionParams.LengthScale
+	noiseScale := emotionParams.NoiseScale
+	noiseW := emotionParams.NoiseW
+	sentenceSilence := emotionParams.SentenceSilence
+
+	// Override with custom voice profile params if available
+	if req.CustomVoiceID != "" && e.voiceProfiles != nil {
+		if profile, err := e.voiceProfiles.GetProfile(req.CustomVoiceID); err == nil && profile.Status == "trained" {
+			// Use custom voice's derived Piper parameters
+			if profile.PiperParams.LengthScale > 0 {
+				lengthScale = profile.PiperParams.LengthScale
+			}
+			if profile.PiperParams.NoiseScale > 0 {
+				noiseScale = profile.PiperParams.NoiseScale
+			}
+			if profile.PiperParams.NoiseW > 0 {
+				noiseW = profile.PiperParams.NoiseW
+			}
+			if profile.PiperParams.SentenceSilence > 0 {
+				sentenceSilence = profile.PiperParams.SentenceSilence
+			}
+			e.logger.Info("using custom voice piper params",
+				"voice_id", req.CustomVoiceID,
+				"length_scale", lengthScale,
+				"noise_scale", noiseScale,
+				"noise_w", noiseW,
+				"sentence_silence", sentenceSilence)
+		}
+	}
+
+	// Apply user speed override on top
 	if req.Emotion.Speed > 0 && req.Emotion.Speed != 1.0 {
-		lengthScale = 1.0 / float64(req.Emotion.Speed) // Speed 2.0 → length_scale 0.5
+		lengthScale = lengthScale / float64(req.Emotion.Speed)
 	}
 	args = append(args, "--length_scale", fmt.Sprintf("%.2f", lengthScale))
 
 	// Noise scale (variation/expressiveness)
-	args = append(args, "--noise_scale", fmt.Sprintf("%.2f", emotionParams.NoiseScale))
+	args = append(args, "--noise_scale", fmt.Sprintf("%.2f", noiseScale))
 
 	// Noise W (phoneme width variation)
-	args = append(args, "--noise_w", fmt.Sprintf("%.2f", emotionParams.NoiseW))
+	args = append(args, "--noise_w", fmt.Sprintf("%.2f", noiseW))
 
 	// Sentence silence
-	args = append(args, "--sentence_silence", fmt.Sprintf("%.2f", emotionParams.SentenceSilence))
+	args = append(args, "--sentence_silence", fmt.Sprintf("%.2f", sentenceSilence))
 
 	e.logger.Info("calling piper (offline)",
 		"model", voiceModel, "model_path", modelPath,
@@ -494,7 +530,7 @@ func (e *Engine) SynthesizeWithStreaming(req *SynthesisRequest, callback func(ch
 	if voice == "" {
 		// If using a custom voice profile, use its preferred model
 		if req.CustomVoiceID != "" && e.voiceProfiles != nil {
-			if profile, err := e.voiceProfiles.GetProfile(req.CustomVoiceID); err == nil && profile.Status == "ready" {
+			if profile, err := e.voiceProfiles.GetProfile(req.CustomVoiceID); err == nil && profile.Status == "trained" {
 				voice = profile.PiperParams.PreferredModel
 			}
 		}
@@ -542,7 +578,7 @@ func (e *Engine) SynthesizeWithStreaming(req *SynthesisRequest, callback func(ch
 
 		// Apply custom voice transform if specified
 		if req.CustomVoiceID != "" && e.voiceProfiles != nil {
-			if profile, err := e.voiceProfiles.GetProfile(req.CustomVoiceID); err == nil && profile.Status == "ready" {
+			if profile, err := e.voiceProfiles.GetProfile(req.CustomVoiceID); err == nil && profile.Status == "trained" {
 				samples = ApplyVoiceTransform(samples, sampleRate, profile)
 			}
 		}
@@ -756,6 +792,27 @@ func (e *Engine) SetProjectRoot(root string) {
 	if e.piperPath == "" {
 		e.findPiperBinary()
 	}
+	// Initialize voice profile manager
+	if e.voiceProfiles == nil {
+		mgr, err := NewVoiceProfileManager(root, e.logger)
+		if err != nil {
+			e.logger.Warn("failed to initialize voice profile manager", "error", err)
+		} else {
+			e.voiceProfiles = mgr
+			e.logger.Info("voice profile manager initialized",
+				"profiles", len(mgr.ListProfiles()))
+		}
+	}
+}
+
+// VoiceProfiles returns the voice profile manager.
+func (e *Engine) VoiceProfiles() *VoiceProfileManager {
+	return e.voiceProfiles
+}
+
+// ProjectRoot returns the project root directory.
+func (e *Engine) ProjectRoot() string {
+	return e.projectRoot
 }
 
 // ModelCount returns the number of loaded models.

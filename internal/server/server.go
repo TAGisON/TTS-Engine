@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
 	"time"
 
@@ -154,6 +155,16 @@ func (s *Server) startHTTPServer() error {
 	// Emotion presets
 	mux.HandleFunc("/v1/emotions", s.authMiddleware(s.handleEmotions))
 
+	// Custom voice profiles
+	mux.HandleFunc("/v1/voices/custom", s.authMiddleware(s.handleCustomVoices))
+	mux.HandleFunc("/v1/voices/custom/upload", s.authMiddleware(s.handleCustomVoiceUpload))
+	mux.HandleFunc("/v1/voices/custom/train", s.authMiddleware(s.handleCustomVoiceTrain))
+	mux.HandleFunc("/v1/voices/custom/delete", s.authMiddleware(s.handleCustomVoiceDelete))
+	mux.HandleFunc("/v1/voices/custom/test", s.authMiddleware(s.handleCustomVoiceTest))
+
+	// Serve uploaded audio files for playback
+	mux.HandleFunc("/v1/voices/custom/audio/", s.handleCustomVoiceAudio)
+
 	// Debug UI — serve static files (no auth for local development)
 	mux.HandleFunc("/", s.handleDebugUI)
 	mux.HandleFunc("/ui", s.handleDebugUI)
@@ -197,12 +208,13 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 
 // SynthesizeHTTPRequest is the REST API request body.
 type SynthesizeHTTPRequest struct {
-	Text         string             `json:"text"`
-	Language     string             `json:"language"`
-	VoiceID      string             `json:"voice_id"`
-	SampleRate   int                `json:"sample_rate"`
-	OutputFormat string             `json:"output_format"`
-	Emotion      *SynthesizeEmotion `json:"emotion"`
+	Text          string             `json:"text"`
+	Language      string             `json:"language"`
+	VoiceID       string             `json:"voice_id"`
+	CustomVoiceID string             `json:"custom_voice_id"`
+	SampleRate    int                `json:"sample_rate"`
+	OutputFormat  string             `json:"output_format"`
+	Emotion       *SynthesizeEmotion `json:"emotion"`
 }
 
 // SynthesizeEmotion contains emotion parameters.
@@ -248,12 +260,13 @@ func (s *Server) handleSynthesize(w http.ResponseWriter, r *http.Request) {
 
 	// Build TTS request
 	ttsReq := &tts.SynthesisRequest{
-		Text:         req.Text,
-		Language:     req.Language,
-		VoiceID:      req.VoiceID,
-		SampleRate:   req.SampleRate,
-		OutputFormat: req.OutputFormat,
-		RequestID:    requestID,
+		Text:          req.Text,
+		Language:      req.Language,
+		VoiceID:       req.VoiceID,
+		CustomVoiceID: req.CustomVoiceID,
+		SampleRate:    req.SampleRate,
+		OutputFormat:  req.OutputFormat,
+		RequestID:     requestID,
 	}
 
 	if req.Emotion != nil {
@@ -283,6 +296,10 @@ func (s *Server) handleSynthesize(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "audio/wav")
 		w.Header().Set("X-Request-ID", requestID)
 		w.Header().Set("X-Latency-Ms", fmt.Sprintf("%d", latency.Milliseconds()))
+		if result.CustomVoiceUsed != "" {
+			w.Header().Set("X-Custom-Voice-ID", result.CustomVoiceUsed)
+			w.Header().Set("X-Voice-Similarity", fmt.Sprintf("%.1f", result.VoiceSimilarity))
+		}
 
 		var buf bytes.Buffer
 		if err := audio.WriteWAVFile(&buf, result.Samples, result.SampleRate); err != nil {
@@ -310,24 +327,51 @@ func (s *Server) handleSynthesize(w http.ResponseWriter, r *http.Request) {
 		"latency_ms", latency.Milliseconds(),
 		"model_time_ms", result.ModelTime.Milliseconds(),
 		"samples", len(result.Samples),
+		"custom_voice", result.CustomVoiceUsed,
+		"similarity", result.VoiceSimilarity,
 	)
 }
 
 func (s *Server) handleVoices(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
+
+	presetVoices := []map[string]string{
+		{"id": "en_US-lessac-medium", "name": "Lessac", "language": "en", "gender": "Female", "style": "General American English", "type": "preset", "backend": "piper", "offline": "true"},
+		{"id": "en_US-ryan-medium", "name": "Ryan", "language": "en-IN", "gender": "Male", "style": "Clear English (Indian accent option)", "type": "preset", "backend": "piper", "offline": "true"},
+		{"id": "hi_IN-pratham-medium", "name": "Pratham", "language": "hi", "gender": "Male", "style": "Hindi Male", "type": "preset", "backend": "piper", "offline": "true"},
+		{"id": "hi_IN-priyamvada-medium", "name": "Priyamvada", "language": "hi", "gender": "Female", "style": "Hindi Female", "type": "preset", "backend": "piper", "offline": "true"},
+		{"id": "hi_IN-rohan-medium", "name": "Rohan", "language": "hi", "gender": "Male", "style": "Hindi Male Alt", "type": "preset", "backend": "piper", "offline": "true"},
+		{"id": "te_IN-maya-medium", "name": "Maya", "language": "te", "gender": "Female", "style": "Telugu Female", "type": "preset", "backend": "piper", "offline": "true"},
+		{"id": "te_IN-venkatesh-medium", "name": "Venkatesh", "language": "te", "gender": "Male", "style": "Telugu Male", "type": "preset", "backend": "piper", "offline": "true"},
+		{"id": "ne_NP-google-medium", "name": "Nepali Google", "language": "ne", "gender": "Female", "style": "Nepali / Marathi / Gujarati", "type": "preset", "backend": "piper", "offline": "true"},
+	}
+
+	// Include custom voice profiles
+	var customVoices []map[string]interface{}
+	mgr := s.engine.VoiceProfiles()
+	if mgr != nil {
+		for _, p := range mgr.ListProfiles() {
+			if p.Status == "trained" {
+				customVoices = append(customVoices, map[string]interface{}{
+					"id":         p.ID,
+					"name":       p.Name,
+					"type":       "custom",
+					"gender":     p.Characteristics.GenderEstimate,
+					"quality":    p.Quality.OverallScore,
+					"pitch_hz":   p.Characteristics.MeanPitchHz,
+					"created_at": p.CreatedAt.Format(time.RFC3339),
+					"backend":    "piper+transform",
+					"offline":    "true",
+				})
+			}
+		}
+	}
+
 	json.NewEncoder(w).Encode(map[string]interface{}{
-		"voices": []map[string]string{
-			{"id": "en_US-lessac-medium", "name": "Lessac", "language": "en", "gender": "Female", "style": "General American English"},
-			{"id": "en_US-ryan-medium", "name": "Ryan", "language": "en-IN", "gender": "Male", "style": "Clear English (Indian accent option)"},
-			{"id": "hi_IN-pratham-medium", "name": "Pratham", "language": "hi", "gender": "Male", "style": "Hindi Male"},
-			{"id": "hi_IN-priyamvada-medium", "name": "Priyamvada", "language": "hi", "gender": "Female", "style": "Hindi Female"},
-			{"id": "hi_IN-rohan-medium", "name": "Rohan", "language": "hi", "gender": "Male", "style": "Hindi Male Alt"},
-			{"id": "te_IN-maya-medium", "name": "Maya", "language": "te", "gender": "Female", "style": "Telugu Female"},
-			{"id": "te_IN-venkatesh-medium", "name": "Venkatesh", "language": "te", "gender": "Male", "style": "Telugu Male"},
-			{"id": "ne_NP-google-medium", "name": "Nepali Google", "language": "ne", "gender": "Female", "style": "Nepali / Marathi / Gujarati"},
-		},
-		"backend": "piper",
-		"offline": true,
+		"voices":        presetVoices,
+		"custom_voices": customVoices,
+		"backend":       "piper",
+		"offline":       true,
 	})
 }
 
@@ -361,16 +405,17 @@ var upgrader = websocket.Upgrader{
 
 // WSRequest is a WebSocket synthesis request.
 type WSRequest struct {
-	Type       string             `json:"type"`
-	RequestID  string             `json:"request_id"`
-	Text       string             `json:"text"`
-	Language   string             `json:"language"`
-	VoiceID    string             `json:"voice_id"`
-	SampleRate int                `json:"sample_rate"`
-	Format     string             `json:"output_format"`
-	Streaming  bool               `json:"streaming"`
-	Emotion    *SynthesizeEmotion `json:"emotion"`
-	RTP        *WSRTPConfig       `json:"rtp"`
+	Type          string             `json:"type"`
+	RequestID     string             `json:"request_id"`
+	Text          string             `json:"text"`
+	Language      string             `json:"language"`
+	VoiceID       string             `json:"voice_id"`
+	CustomVoiceID string             `json:"custom_voice_id"`
+	SampleRate    int                `json:"sample_rate"`
+	Format        string             `json:"output_format"`
+	Streaming     bool               `json:"streaming"`
+	Emotion       *SynthesizeEmotion `json:"emotion"`
+	RTP           *WSRTPConfig       `json:"rtp"`
 }
 
 // WSRTPConfig is RTP configuration in WebSocket request.
@@ -465,12 +510,13 @@ func (s *Server) handleWSSynthesize(conn *websocket.Conn, req *WSRequest) {
 	}
 
 	ttsReq := &tts.SynthesisRequest{
-		Text:       req.Text,
-		Language:   req.Language,
-		VoiceID:    req.VoiceID,
-		SampleRate: req.SampleRate,
-		Streaming:  true,
-		RequestID:  req.RequestID,
+		Text:          req.Text,
+		Language:      req.Language,
+		VoiceID:       req.VoiceID,
+		CustomVoiceID: req.CustomVoiceID,
+		SampleRate:    req.SampleRate,
+		Streaming:     true,
+		RequestID:     req.RequestID,
 	}
 
 	if req.Emotion != nil {
@@ -572,12 +618,13 @@ func (s *Server) handleWSSynthesize(conn *websocket.Conn, req *WSRequest) {
 // handleWSSynthesizeFallback handles synthesis when streaming is unavailable.
 func (s *Server) handleWSSynthesizeFallback(conn *websocket.Conn, req *WSRequest, start time.Time) {
 	ttsReq := &tts.SynthesisRequest{
-		Text:       req.Text,
-		Language:   req.Language,
-		VoiceID:    req.VoiceID,
-		SampleRate: req.SampleRate,
-		Streaming:  false,
-		RequestID:  req.RequestID,
+		Text:          req.Text,
+		Language:      req.Language,
+		VoiceID:       req.VoiceID,
+		CustomVoiceID: req.CustomVoiceID,
+		SampleRate:    req.SampleRate,
+		Streaming:     false,
+		RequestID:     req.RequestID,
 	}
 	if req.Emotion != nil {
 		ttsReq.Emotion = tts.EmotionParams{
@@ -641,6 +688,508 @@ func (s *Server) sendWSStatus(conn *websocket.Conn) {
 	}
 	data, _ := json.Marshal(resp)
 	conn.WriteMessage(websocket.TextMessage, data)
+}
+
+// ============ Custom Voice Profile Handlers ============
+
+// handleCustomVoices lists all custom voice profiles or gets a specific one.
+func (s *Server) handleCustomVoices(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, `{"error":"method not allowed"}`, http.StatusMethodNotAllowed)
+		return
+	}
+
+	mgr := s.engine.VoiceProfiles()
+	if mgr == nil {
+		http.Error(w, `{"error":"voice profile system not initialized"}`, http.StatusServiceUnavailable)
+		return
+	}
+
+	// Check for specific profile ID
+	id := r.URL.Query().Get("id")
+	if id != "" {
+		profile, err := mgr.GetProfile(id)
+		if err != nil {
+			http.Error(w, fmt.Sprintf(`{"error":"%s"}`, err.Error()), http.StatusNotFound)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]interface{}{
+			"profile": profile,
+		})
+		return
+	}
+
+	profiles := mgr.ListProfiles()
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]interface{}{
+		"custom_voices": profiles,
+		"count":         len(profiles),
+	})
+}
+
+// handleCustomVoiceUpload handles uploading reference audio for voice cloning.
+func (s *Server) handleCustomVoiceUpload(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, `{"error":"method not allowed"}`, http.StatusMethodNotAllowed)
+		return
+	}
+
+	mgr := s.engine.VoiceProfiles()
+	if mgr == nil {
+		http.Error(w, `{"error":"voice profile system not initialized"}`, http.StatusServiceUnavailable)
+		return
+	}
+
+	// Check if this is a JSON request (file_path mode) vs multipart upload
+	contentType := r.Header.Get("Content-Type")
+	if strings.HasPrefix(contentType, "application/json") {
+		var req struct {
+			VoiceID   string `json:"voice_id"`
+			VoiceName string `json:"voice_name"`
+			FilePath  string `json:"file_path"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, fmt.Sprintf(`{"error":"invalid JSON: %s"}`, err.Error()), http.StatusBadRequest)
+			return
+		}
+
+		if req.FilePath == "" {
+			http.Error(w, `{"error":"file_path is required in JSON mode"}`, http.StatusBadRequest)
+			return
+		}
+		if req.VoiceID == "" {
+			req.VoiceID = fmt.Sprintf("custom_%d", time.Now().UnixMilli())
+		}
+		if req.VoiceName == "" {
+			req.VoiceName = req.VoiceID
+		}
+
+		absPath := req.FilePath
+		if !filepath.IsAbs(req.FilePath) {
+			absPath = filepath.Join(s.engine.ProjectRoot(), req.FilePath)
+		}
+		if _, err := os.Stat(absPath); err != nil {
+			http.Error(w, fmt.Sprintf(`{"error":"file not found: %s"}`, req.FilePath), http.StatusBadRequest)
+			return
+		}
+
+		profile, err := mgr.CreateProfile(req.VoiceID, req.VoiceName, absPath)
+		if err != nil {
+			http.Error(w, fmt.Sprintf(`{"error":"%s"}`, err.Error()), http.StatusConflict)
+			return
+		}
+
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]interface{}{
+			"status":   "uploaded",
+			"voice_id": req.VoiceID,
+			"profile":  profile,
+			"message":  "Audio file registered. Call /v1/voices/custom/train to analyze and build voice profile.",
+		})
+		return
+	}
+
+	// Parse multipart form (max 50MB)
+	if err := r.ParseMultipartForm(50 << 20); err != nil {
+		http.Error(w, fmt.Sprintf(`{"error":"failed to parse form: %s"}`, err.Error()), http.StatusBadRequest)
+		return
+	}
+
+	// Get parameters
+	voiceID := r.FormValue("voice_id")
+	voiceName := r.FormValue("voice_name")
+	if voiceID == "" {
+		voiceID = fmt.Sprintf("custom_%d", time.Now().UnixMilli())
+	}
+	if voiceName == "" {
+		voiceName = voiceID
+	}
+
+	// Get uploaded file
+	file, header, err := r.FormFile("audio")
+	if err != nil {
+		// No file uploaded — check if we should use a project file
+		filePath := r.FormValue("file_path")
+		if filePath == "" {
+			http.Error(w, `{"error":"audio file required (multipart 'audio' field or 'file_path')"}`, http.StatusBadRequest)
+			return
+		}
+
+		// Use project file directly
+		absPath := filePath
+		if !filepath.IsAbs(filePath) {
+			absPath = filepath.Join(s.engine.ProjectRoot(), filePath)
+		}
+
+		if _, err := os.Stat(absPath); err != nil {
+			http.Error(w, fmt.Sprintf(`{"error":"file not found: %s"}`, filePath), http.StatusBadRequest)
+			return
+		}
+
+		// Create profile
+		profile, err := mgr.CreateProfile(voiceID, voiceName, absPath)
+		if err != nil {
+			http.Error(w, fmt.Sprintf(`{"error":"%s"}`, err.Error()), http.StatusConflict)
+			return
+		}
+
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]interface{}{
+			"status":  "uploaded",
+			"profile": profile,
+			"message": "Audio file registered. Call /v1/voices/custom/train to analyze and build voice profile.",
+		})
+		return
+	}
+	defer file.Close()
+
+	// Save uploaded file
+	ext := filepath.Ext(header.Filename)
+	if ext == "" {
+		ext = ".mp3"
+	}
+	savedPath := filepath.Join(mgr.UploadDir(), voiceID+ext)
+	dst, err := os.Create(savedPath)
+	if err != nil {
+		http.Error(w, fmt.Sprintf(`{"error":"failed to save file: %s"}`, err.Error()), http.StatusInternalServerError)
+		return
+	}
+
+	buf := make([]byte, 32*1024)
+	var totalBytes int64
+	for {
+		n, readErr := file.Read(buf)
+		if n > 0 {
+			if _, writeErr := dst.Write(buf[:n]); writeErr != nil {
+				dst.Close()
+				http.Error(w, `{"error":"failed to write file"}`, http.StatusInternalServerError)
+				return
+			}
+			totalBytes += int64(n)
+		}
+		if readErr != nil {
+			break
+		}
+	}
+	dst.Close()
+
+	// Create profile
+	profile, err := mgr.CreateProfile(voiceID, voiceName, savedPath)
+	if err != nil {
+		http.Error(w, fmt.Sprintf(`{"error":"%s"}`, err.Error()), http.StatusConflict)
+		return
+	}
+
+	s.logger.Info("custom voice audio uploaded",
+		"voice_id", voiceID,
+		"filename", header.Filename,
+		"size", totalBytes)
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]interface{}{
+		"status":     "uploaded",
+		"voice_id":   voiceID,
+		"profile":    profile,
+		"file_size":  totalBytes,
+		"saved_path": savedPath,
+		"message":    "Audio uploaded. Call /v1/voices/custom/train to analyze and build voice profile.",
+	})
+}
+
+// handleCustomVoiceTrain analyzes uploaded audio and builds voice profile.
+func (s *Server) handleCustomVoiceTrain(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, `{"error":"method not allowed"}`, http.StatusMethodNotAllowed)
+		return
+	}
+
+	mgr := s.engine.VoiceProfiles()
+	if mgr == nil {
+		http.Error(w, `{"error":"voice profile system not initialized"}`, http.StatusServiceUnavailable)
+		return
+	}
+
+	var req struct {
+		VoiceID string `json:"voice_id"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, fmt.Sprintf(`{"error":"invalid request: %s"}`, err.Error()), http.StatusBadRequest)
+		return
+	}
+
+	if req.VoiceID == "" {
+		http.Error(w, `{"error":"voice_id is required"}`, http.StatusBadRequest)
+		return
+	}
+
+	profile, err := mgr.GetProfile(req.VoiceID)
+	if err != nil {
+		http.Error(w, fmt.Sprintf(`{"error":"%s"}`, err.Error()), http.StatusNotFound)
+		return
+	}
+
+	// Find the audio file
+	audioPath := ""
+	searchPaths := []string{
+		filepath.Join(mgr.UploadDir(), profile.SourceFile),
+		filepath.Join(mgr.UploadDir(), req.VoiceID+".mp3"),
+		filepath.Join(mgr.UploadDir(), req.VoiceID+".wav"),
+	}
+	// Also check project root for files referenced by path
+	if s.engine.ProjectRoot() != "" {
+		searchPaths = append(searchPaths,
+			filepath.Join(s.engine.ProjectRoot(), profile.SourceFile),
+			profile.SourceFile, // absolute path
+		)
+	}
+
+	for _, p := range searchPaths {
+		if _, err := os.Stat(p); err == nil {
+			audioPath = p
+			break
+		}
+	}
+
+	if audioPath == "" {
+		http.Error(w, `{"error":"audio file not found — please upload again"}`, http.StatusNotFound)
+		return
+	}
+
+	s.logger.Info("training custom voice profile",
+		"voice_id", req.VoiceID,
+		"audio_path", audioPath)
+
+	// Decode audio (MP3 or WAV)
+	var samples []float32
+	var sampleRate int
+	ext := filepath.Ext(audioPath)
+
+	if ext == ".mp3" {
+		samples, sampleRate, err = tts.DecodeMP3ToFloat32(audioPath)
+		if err != nil {
+			http.Error(w, fmt.Sprintf(`{"error":"failed to decode MP3: %s"}`, err.Error()), http.StatusInternalServerError)
+			return
+		}
+	} else {
+		// WAV file
+		samples, sampleRate, err = readWAVSamples(audioPath)
+		if err != nil {
+			http.Error(w, fmt.Sprintf(`{"error":"failed to read WAV: %s"}`, err.Error()), http.StatusInternalServerError)
+			return
+		}
+	}
+
+	if len(samples) == 0 {
+		http.Error(w, `{"error":"no audio data decoded"}`, http.StatusBadRequest)
+		return
+	}
+
+	// Resample to 22050 if needed
+	if sampleRate != 22050 && sampleRate > 0 {
+		resampler := audio.NewResampler(sampleRate, 22050, audio.QualityHigh)
+		samples = resampler.Process(samples)
+		resampler.Close()
+		sampleRate = 22050
+	}
+
+	// Run analysis and build profile
+	if err := mgr.AnalyzeAndBuild(req.VoiceID, samples, sampleRate); err != nil {
+		http.Error(w, fmt.Sprintf(`{"error":"analysis failed: %s"}`, err.Error()), http.StatusInternalServerError)
+		return
+	}
+
+	// Get updated profile
+	updatedProfile, _ := mgr.GetProfile(req.VoiceID)
+
+	s.logger.Info("custom voice profile trained",
+		"voice_id", req.VoiceID,
+		"quality", updatedProfile.Quality.OverallScore,
+		"gender", updatedProfile.Characteristics.GenderEstimate,
+		"pitch_hz", updatedProfile.Characteristics.MeanPitchHz)
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]interface{}{
+		"status":  "trained",
+		"profile": updatedProfile,
+		"message": fmt.Sprintf("Voice profile trained! Quality: %.0f%%. Use custom_voice_id='%s' in synthesis requests.", updatedProfile.Quality.OverallScore, req.VoiceID),
+	})
+}
+
+// handleCustomVoiceDelete removes a custom voice profile.
+func (s *Server) handleCustomVoiceDelete(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost && r.Method != http.MethodDelete {
+		http.Error(w, `{"error":"method not allowed"}`, http.StatusMethodNotAllowed)
+		return
+	}
+
+	mgr := s.engine.VoiceProfiles()
+	if mgr == nil {
+		http.Error(w, `{"error":"voice profile system not initialized"}`, http.StatusServiceUnavailable)
+		return
+	}
+
+	var req struct {
+		VoiceID string `json:"voice_id"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, fmt.Sprintf(`{"error":"invalid request: %s"}`, err.Error()), http.StatusBadRequest)
+		return
+	}
+
+	if err := mgr.DeleteProfile(req.VoiceID); err != nil {
+		http.Error(w, fmt.Sprintf(`{"error":"%s"}`, err.Error()), http.StatusNotFound)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]interface{}{
+		"status":   "deleted",
+		"voice_id": req.VoiceID,
+	})
+}
+
+// handleCustomVoiceTest tests a custom voice profile with a sample phrase.
+func (s *Server) handleCustomVoiceTest(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, `{"error":"method not allowed"}`, http.StatusMethodNotAllowed)
+		return
+	}
+
+	var req struct {
+		VoiceID  string `json:"voice_id"`
+		Text     string `json:"text"`
+		Language string `json:"language"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, fmt.Sprintf(`{"error":"invalid request: %s"}`, err.Error()), http.StatusBadRequest)
+		return
+	}
+
+	if req.VoiceID == "" {
+		http.Error(w, `{"error":"voice_id is required"}`, http.StatusBadRequest)
+		return
+	}
+	if req.Text == "" {
+		req.Text = "Hello, this is a test of the custom voice profile."
+	}
+	if req.Language == "" {
+		req.Language = "en"
+	}
+
+	start := time.Now()
+	ttsReq := &tts.SynthesisRequest{
+		Text:          req.Text,
+		Language:      req.Language,
+		CustomVoiceID: req.VoiceID,
+		SampleRate:    22050,
+		OutputFormat:  "wav",
+		RequestID:     uuid.New().String(),
+	}
+
+	result, err := s.engine.Synthesize(ttsReq)
+	if err != nil {
+		http.Error(w, fmt.Sprintf(`{"error":"synthesis failed: %s"}`, err.Error()), http.StatusInternalServerError)
+		return
+	}
+
+	latency := time.Since(start)
+
+	w.Header().Set("Content-Type", "audio/wav")
+	w.Header().Set("X-Request-ID", ttsReq.RequestID)
+	w.Header().Set("X-Latency-Ms", fmt.Sprintf("%d", latency.Milliseconds()))
+	w.Header().Set("X-Custom-Voice-ID", req.VoiceID)
+	w.Header().Set("X-Voice-Similarity", fmt.Sprintf("%.1f", result.VoiceSimilarity))
+
+	var buf bytes.Buffer
+	audio.WriteWAVFile(&buf, result.Samples, result.SampleRate)
+	w.Header().Set("Content-Length", fmt.Sprintf("%d", buf.Len()))
+	w.Write(buf.Bytes())
+}
+
+// handleCustomVoiceAudio serves uploaded audio files for browser playback.
+func (s *Server) handleCustomVoiceAudio(w http.ResponseWriter, r *http.Request) {
+	mgr := s.engine.VoiceProfiles()
+	if mgr == nil {
+		http.NotFound(w, r)
+		return
+	}
+
+	// Extract filename from path: /v1/voices/custom/audio/{filename}
+	prefix := "/v1/voices/custom/audio/"
+	filename := r.URL.Path[len(prefix):]
+	if filename == "" {
+		http.NotFound(w, r)
+		return
+	}
+
+	filePath := filepath.Join(mgr.UploadDir(), filename)
+	if _, err := os.Stat(filePath); err != nil {
+		// Try project root
+		filePath = filepath.Join(s.engine.ProjectRoot(), filename)
+		if _, err := os.Stat(filePath); err != nil {
+			http.NotFound(w, r)
+			return
+		}
+	}
+
+	http.ServeFile(w, r, filePath)
+}
+
+// readWAVSamples reads a WAV file and returns float32 samples and sample rate.
+func readWAVSamples(path string) ([]float32, int, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, 0, err
+	}
+
+	if len(data) < 44 {
+		return nil, 0, fmt.Errorf("WAV file too small")
+	}
+
+	if string(data[0:4]) != "RIFF" || string(data[8:12]) != "WAVE" {
+		return nil, 0, fmt.Errorf("not a valid WAV file")
+	}
+
+	sampleRate := int(binary.LittleEndian.Uint32(data[24:28]))
+
+	// Find data chunk
+	dataOffset := -1
+	dataSize := 0
+	for i := 12; i < len(data)-8; {
+		chunkID := string(data[i : i+4])
+		chunkSize := int(binary.LittleEndian.Uint32(data[i+4 : i+8]))
+		if chunkID == "data" {
+			dataOffset = i + 8
+			dataSize = chunkSize
+			break
+		}
+		i += 8 + chunkSize
+		if i%2 != 0 {
+			i++
+		}
+	}
+
+	if dataOffset < 0 {
+		return nil, 0, fmt.Errorf("no data chunk in WAV")
+	}
+
+	if dataOffset+dataSize > len(data) {
+		dataSize = len(data) - dataOffset
+	}
+
+	numSamples := dataSize / 2
+	samples := make([]float32, numSamples)
+	for i := 0; i < numSamples; i++ {
+		offset := dataOffset + i*2
+		if offset+2 > len(data) {
+			break
+		}
+		sample16 := int16(binary.LittleEndian.Uint16(data[offset : offset+2]))
+		samples[i] = float32(sample16) / 32768.0
+	}
+
+	return samples, sampleRate, nil
 }
 
 // ============ gRPC Server ============

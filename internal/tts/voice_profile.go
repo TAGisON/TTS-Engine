@@ -24,14 +24,14 @@ type VoiceProfile struct {
 	UpdatedAt   time.Time `json:"updated_at"`
 
 	// Source audio metadata
-	SourceFile    string  `json:"source_file"`
-	SourceFormat  string  `json:"source_format"` // "mp3", "wav"
-	DurationSec   float64 `json:"duration_sec"`
-	OriginalSNR   float64 `json:"original_snr"`
-	CleanedSNR    float64 `json:"cleaned_snr"`
-	OriginalSR    int     `json:"original_sample_rate"`
-	ProcessedSR   int     `json:"processed_sample_rate"`
-	OriginalSize  int64   `json:"original_size_bytes"`
+	SourceFile   string  `json:"source_file"`
+	SourceFormat string  `json:"source_format"` // "mp3", "wav"
+	DurationSec  float64 `json:"duration_sec"`
+	OriginalSNR  float64 `json:"original_snr"`
+	CleanedSNR   float64 `json:"cleaned_snr"`
+	OriginalSR   int     `json:"original_sample_rate"`
+	ProcessedSR  int     `json:"processed_sample_rate"`
+	OriginalSize int64   `json:"original_size_bytes"`
 
 	// Extracted voice characteristics
 	Characteristics VoiceCharacteristics `json:"characteristics"`
@@ -50,35 +50,35 @@ type VoiceProfile struct {
 // VoiceCharacteristics holds extracted audio features from reference voice.
 type VoiceCharacteristics struct {
 	// Pitch analysis
-	MeanPitchHz    float64 `json:"mean_pitch_hz"`
-	MinPitchHz     float64 `json:"min_pitch_hz"`
-	MaxPitchHz     float64 `json:"max_pitch_hz"`
-	PitchStdDev    float64 `json:"pitch_std_dev"`
-	PitchRange     float64 `json:"pitch_range"`
+	MeanPitchHz float64 `json:"mean_pitch_hz"`
+	MinPitchHz  float64 `json:"min_pitch_hz"`
+	MaxPitchHz  float64 `json:"max_pitch_hz"`
+	PitchStdDev float64 `json:"pitch_std_dev"`
+	PitchRange  float64 `json:"pitch_range"`
 
 	// Energy/volume
-	MeanEnergy     float64 `json:"mean_energy"`
-	EnergyStdDev   float64 `json:"energy_std_dev"`
-	PeakEnergy     float64 `json:"peak_energy"`
+	MeanEnergy   float64 `json:"mean_energy"`
+	EnergyStdDev float64 `json:"energy_std_dev"`
+	PeakEnergy   float64 `json:"peak_energy"`
 
 	// Speaking rate
-	SpeakingRate   float64 `json:"speaking_rate"` // syllables/sec estimate
-	PauseDuration  float64 `json:"pause_duration"` // avg pause between phrases
+	SpeakingRate  float64 `json:"speaking_rate"`  // syllables/sec estimate
+	PauseDuration float64 `json:"pause_duration"` // avg pause between phrases
 
 	// Spectral characteristics (formants approximate vocal tract shape)
-	SpectralCentroid float64   `json:"spectral_centroid"`
-	SpectralSlope    float64   `json:"spectral_slope"`
-	SpectralFlux     float64   `json:"spectral_flux"`
-	FormantF1        float64   `json:"formant_f1"` // First formant ~vowel openness
-	FormantF2        float64   `json:"formant_f2"` // Second formant ~front/back
-	FormantF3        float64   `json:"formant_f3"` // Third formant ~speaker identity
+	SpectralCentroid float64 `json:"spectral_centroid"`
+	SpectralSlope    float64 `json:"spectral_slope"`
+	SpectralFlux     float64 `json:"spectral_flux"`
+	FormantF1        float64 `json:"formant_f1"` // First formant ~vowel openness
+	FormantF2        float64 `json:"formant_f2"` // Second formant ~front/back
+	FormantF3        float64 `json:"formant_f3"` // Third formant ~speaker identity
 
 	// Timbre fingerprint (spectral envelope summary, 32 bands)
 	SpectralEnvelope []float64 `json:"spectral_envelope"`
 
 	// Voice quality measures
-	Jitter           float64 `json:"jitter"`           // Pitch perturbation (%)
-	Shimmer          float64 `json:"shimmer"`           // Amplitude perturbation (%)
+	Jitter           float64 `json:"jitter"`             // Pitch perturbation (%)
+	Shimmer          float64 `json:"shimmer"`            // Amplitude perturbation (%)
 	HarmonicsToNoise float64 `json:"harmonics_to_noise"` // HNR in dB
 
 	// Gender estimate for model selection
@@ -87,11 +87,11 @@ type VoiceCharacteristics struct {
 
 // VoiceQuality holds quality metrics for the voice profile.
 type VoiceQuality struct {
-	OverallScore     float64 `json:"overall_score"`     // 0-100
-	ClarityScore     float64 `json:"clarity_score"`     // 0-100
-	ConsistencyScore float64 `json:"consistency_score"` // 0-100
-	NoiseLevel       float64 `json:"noise_level"`       // 0-100 (lower = cleaner)
-	UsableSeconds    float64 `json:"usable_seconds"`    // Seconds of usable audio
+	OverallScore     float64  `json:"overall_score"`     // 0-100
+	ClarityScore     float64  `json:"clarity_score"`     // 0-100
+	ConsistencyScore float64  `json:"consistency_score"` // 0-100
+	NoiseLevel       float64  `json:"noise_level"`       // 0-100 (lower = cleaner)
+	UsableSeconds    float64  `json:"usable_seconds"`    // Seconds of usable audio
 	Warnings         []string `json:"warnings,omitempty"`
 }
 
@@ -101,10 +101,10 @@ type VoicePiperParams struct {
 	PreferredModel string `json:"preferred_model"` // Best matching Piper model
 
 	// Piper parameters tuned to approximate voice
-	LengthScale     float64 `json:"length_scale"`      // Speed: tuned from speaking rate
-	NoiseScale      float64 `json:"noise_scale"`       // Variation: tuned from pitch variation
-	NoiseW          float64 `json:"noise_w"`           // Phoneme width: tuned from spectral characteristics
-	SentenceSilence float64 `json:"sentence_silence"`  // Pause: tuned from pause duration
+	LengthScale     float64 `json:"length_scale"`     // Speed: tuned from speaking rate
+	NoiseScale      float64 `json:"noise_scale"`      // Variation: tuned from pitch variation
+	NoiseW          float64 `json:"noise_w"`          // Phoneme width: tuned from spectral characteristics
+	SentenceSilence float64 `json:"sentence_silence"` // Pause: tuned from pause duration
 
 	// Post-processing transforms
 	PitchShiftSemitones float64 `json:"pitch_shift_semitones"` // Pitch modification
@@ -178,7 +178,7 @@ func (m *VoiceProfileManager) CreateProfile(id, name, audioPath string) (*VoiceP
 		SourceFile:   filepath.Base(audioPath),
 		SourceFormat: format,
 		OriginalSize: fi.Size(),
-		Status:       "uploading",
+		Status:       "uploaded",
 	}
 
 	m.mu.Lock()
@@ -231,7 +231,7 @@ func (m *VoiceProfileManager) AnalyzeAndBuild(id string, samples []float32, samp
 	profile.PiperParams = derivePiperParams(chars)
 
 	// Step 6: Update status
-	profile.Status = "ready"
+	profile.Status = "trained"
 	profile.UpdatedAt = time.Now()
 
 	// Step 7: Save to disk
@@ -1133,8 +1133,15 @@ func derivePiperParams(chars VoiceCharacteristics) VoicePiperParams {
 	if chars.SpeakingRate > 0 {
 		normalRate := 4.0
 		speedRatio := chars.SpeakingRate / normalRate
-		if speedRatio > 0.3 && speedRatio < 3.0 {
+		if speedRatio > 0.5 && speedRatio < 2.0 {
 			params.LengthScale = 1.0 / speedRatio
+		}
+		// Clamp length scale to reasonable range
+		if params.LengthScale < 0.7 {
+			params.LengthScale = 0.7
+		}
+		if params.LengthScale > 1.5 {
+			params.LengthScale = 1.5
 		}
 	}
 
@@ -1142,21 +1149,29 @@ func derivePiperParams(chars VoiceCharacteristics) VoicePiperParams {
 	if chars.PitchStdDev > 0 {
 		normalStdDev := 30.0 // typical std dev in Hz
 		expressiveness := chars.PitchStdDev / normalStdDev
-		params.NoiseScale = 0.4 + 0.4*math.Min(expressiveness, 1.5)
+		params.NoiseScale = 0.5 + 0.3*math.Min(expressiveness, 1.0)
+		// Clamp to safe range
+		if params.NoiseScale < 0.3 {
+			params.NoiseScale = 0.3
+		}
+		if params.NoiseScale > 0.9 {
+			params.NoiseScale = 0.9
+		}
 	}
 
 	// Noise W — derived from spectral characteristics
 	if chars.SpectralFlux > 0 {
-		params.NoiseW = 0.6 + 0.3*math.Min(chars.SpectralFlux/10.0, 1.0)
+		params.NoiseW = 0.6 + 0.2*math.Min(chars.SpectralFlux/10.0, 1.0)
 	}
 
 	// Sentence silence — from pause duration
-	if chars.PauseDuration > 0.05 && chars.PauseDuration < 2.0 {
+	if chars.PauseDuration > 0.1 && chars.PauseDuration < 1.0 {
 		params.SentenceSilence = chars.PauseDuration
 	}
 
 	// Pitch shift — difference from Piper model's typical pitch
 	// Male models ~120Hz, Female models ~220Hz
+	// Clamp to ±4 semitones to avoid destroying audio quality
 	modelPitch := 120.0
 	if chars.GenderEstimate == "female" {
 		modelPitch = 220.0
@@ -1166,17 +1181,24 @@ func derivePiperParams(chars VoiceCharacteristics) VoicePiperParams {
 		if pitchRatio != 1.0 {
 			params.PitchShiftSemitones = 12 * math.Log2(pitchRatio)
 		}
+		// Clamp pitch shift to ±4 semitones for quality preservation
+		if params.PitchShiftSemitones > 4.0 {
+			params.PitchShiftSemitones = 4.0
+		}
+		if params.PitchShiftSemitones < -4.0 {
+			params.PitchShiftSemitones = -4.0
+		}
 	}
 
-	// Energy scale
+	// Energy scale — keep close to 1.0 to preserve natural volume
 	if chars.MeanEnergy > 0 {
-		// Target ~0.1 RMS
+		// Target ~0.1 RMS but clamp tightly around 1.0
 		params.EnergyScale = 0.1 / chars.MeanEnergy
-		if params.EnergyScale > 3.0 {
-			params.EnergyScale = 3.0
+		if params.EnergyScale > 1.5 {
+			params.EnergyScale = 1.5
 		}
-		if params.EnergyScale < 0.3 {
-			params.EnergyScale = 0.3
+		if params.EnergyScale < 0.7 {
+			params.EnergyScale = 0.7
 		}
 	} else {
 		params.EnergyScale = 1.0
@@ -1184,11 +1206,11 @@ func derivePiperParams(chars VoiceCharacteristics) VoicePiperParams {
 
 	// Breathiness from HNR
 	if chars.HarmonicsToNoise < 15 {
-		params.BreathinessMix = 0.3 // more breathy
+		params.BreathinessMix = 0.15 // slightly breathy
 	} else if chars.HarmonicsToNoise < 25 {
-		params.BreathinessMix = 0.15
+		params.BreathinessMix = 0.08
 	} else {
-		params.BreathinessMix = 0.05 // clear voice
+		params.BreathinessMix = 0.03 // clear voice
 	}
 
 	return params
