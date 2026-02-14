@@ -4,6 +4,7 @@ package server
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
@@ -42,16 +43,21 @@ type Server struct {
 	// State
 	startTime time.Time
 	wg        sync.WaitGroup
+
+	// TestCall WebSocket connections for broadcasting
+	testCallConns map[*websocket.Conn]bool
+	testCallMu    sync.RWMutex
 }
 
 // New creates a new server instance.
 func New(cfg *config.Config, engine *tts.Engine, logger *logging.Logger, m *metrics.Metrics) (*Server, error) {
 	s := &Server{
-		cfg:       cfg,
-		engine:    engine,
-		logger:    logger.WithComponent("server"),
-		metrics:   m,
-		startTime: time.Now(),
+		cfg:            cfg,
+		engine:         engine,
+		logger:         logger.WithComponent("server"),
+		metrics:        m,
+		startTime:      time.Now(),
+		testCallConns:  make(map[*websocket.Conn]bool),
 	}
 
 	return s, nil
@@ -164,6 +170,8 @@ func (s *Server) startHTTPServer() error {
 
 	// Serve uploaded audio files for playback
 	mux.HandleFunc("/v1/voices/custom/audio/", s.handleCustomVoiceAudio)
+
+	mux.HandleFunc("/v1/convertAndSend/", s.authMiddleware(s.handleConvertAndSend))
 
 	// Debug UI — serve static files (no auth for local development)
 	mux.HandleFunc("/", s.handleDebugUI)
@@ -438,6 +446,7 @@ type WSResponse struct {
 func (s *Server) startWebSocketServer() error {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/ws", s.handleWebSocket)
+	mux.HandleFunc("/ws/testCall", s.handleWebSocketTestCall)
 	mux.HandleFunc("/ws/health", func(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte("ok"))
 	})
@@ -491,6 +500,37 @@ func (s *Server) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 			s.sendWSError(conn, req.RequestID, "invalid_request", "unknown message type: "+req.Type)
 		}
 	}
+}
+
+func (s *Server) handleWebSocketTestCall(w http.ResponseWriter, r *http.Request) {
+	conn, err := upgrader.Upgrade(w, r, nil)
+	if err != nil {
+		s.logger.Error("websocket testCall upgrade failed", "error", err)
+		return
+	}
+
+	s.logger.Info("websocket testCall client connected", "remote", r.RemoteAddr)
+
+	// Add to connections map
+	s.testCallMu.Lock()
+	s.testCallConns[conn] = true
+	s.testCallMu.Unlock()
+
+	// Keep connection open and listen for close
+	for {
+		_, _, err := conn.ReadMessage()
+		if err != nil {
+			break
+		}
+	}
+
+	// Remove from connections map
+	s.testCallMu.Lock()
+	delete(s.testCallConns, conn)
+	s.testCallMu.Unlock()
+
+	conn.Close()
+	s.logger.Info("websocket testCall client disconnected", "remote", r.RemoteAddr)
 }
 
 func (s *Server) handleWSSynthesize(conn *websocket.Conn, req *WSRequest) {
@@ -1190,6 +1230,137 @@ func readWAVSamples(path string) ([]float32, int, error) {
 	}
 
 	return samples, sampleRate, nil
+}
+
+// handleConvertAndSend performs TTS synthesis and broadcasts audio chunks over WebSocket.
+func (s *Server) handleConvertAndSend(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, `{"error":"method not allowed"}`, http.StatusMethodNotAllowed)
+		return
+	}
+
+	var req struct {
+		CallID       string                 `json:"callId"`
+		Text         string                 `json:"text"`
+		Language     string                 `json:"language"`
+		OutputFormat string                 `json:"output_format"`
+		SampleRate   int                    `json:"sample_rate"`
+		VoiceID      string                 `json:"voice_id"`
+		Emotion      map[string]interface{} `json:"emotion"`
+		CustomVoiceID string                `json:"custom_voice_id"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, fmt.Sprintf(`{"error":"invalid request: %s"}`, err.Error()), http.StatusBadRequest)
+		return
+	}
+
+	if req.CallID == "" {
+		http.Error(w, `{"error":"callId is required"}`, http.StatusBadRequest)
+		return
+	}
+	if req.Text == "" {
+		http.Error(w, `{"error":"text is required"}`, http.StatusBadRequest)
+		return
+	}
+	if req.Language == "" {
+		req.Language = "en"
+	}
+	if req.SampleRate == 0 {
+		req.SampleRate = 22050
+	}
+
+	// Build synthesis request
+	ttsReq := &tts.SynthesisRequest{
+		Text:          req.Text,
+		Language:      req.Language,
+		VoiceID:       req.VoiceID,
+		CustomVoiceID: req.CustomVoiceID,
+		SampleRate:    req.SampleRate,
+		OutputFormat:  req.OutputFormat,
+		RequestID:     uuid.New().String(),
+	}
+
+	if req.Emotion != nil {
+		label, _ := req.Emotion["label"].(string)
+		pitch, _ := req.Emotion["pitch"].(float64)
+		speed, _ := req.Emotion["speed"].(float64)
+		energy, _ := req.Emotion["energy"].(float64)
+		ttsReq.Emotion = tts.EmotionParams{
+			Label:  label,
+			Pitch:  float32(pitch),
+			Speed:  float32(speed),
+			Energy: float32(energy),
+		}
+	}
+
+	// Start streaming synthesis
+	go func() {
+		var seqNum uint32
+		err := s.engine.SynthesizeWithStreaming(ttsReq, func(chunk audio.AudioChunk) error {
+			// Chunk the sentence audio into smaller pieces for real-time streaming
+			chunkSize := chunk.SampleRate * 5 / 1000 // 5ms chunks
+			if chunkSize == 0 {
+				chunkSize = 110
+			}
+
+			totalSamples := len(chunk.Samples)
+			for offset := 0; offset < totalSamples; offset += chunkSize {
+				end := offset + chunkSize
+				if end > totalSamples {
+					end = totalSamples
+				}
+
+				// Extract sub-chunk samples
+				subSamples := chunk.Samples[offset:end]
+
+				// Convert float32 samples to 16-bit PCM binary
+				audioData := make([]byte, len(subSamples)*2)
+				for i, sample := range subSamples {
+					// Clamp and convert
+					clamped := float32(math.Max(float64(-1.0), math.Min(float64(1.0), float64(sample))))
+					int16Sample := int16(clamped * 32767.0)
+					binary.LittleEndian.PutUint16(audioData[i*2:], uint16(int16Sample))
+				}
+
+				// Build WebSocket message
+				wsMessage := map[string]interface{}{
+					"type":       "audio_chunk",
+					"callId":     req.CallID,
+					"seqNum":     int(seqNum),
+					"sampleRate": chunk.SampleRate,
+					"isFinal":    chunk.Final && (offset+chunkSize >= totalSamples),
+					"timestamp":  time.Now().UnixNano(),
+					"audioData":  base64.StdEncoding.EncodeToString(audioData),
+				}
+
+				// Broadcast to all testCall WebSocket connections
+				s.testCallMu.RLock()
+				for conn := range s.testCallConns {
+					// Send JSON message with base64-encoded audio
+					jsonBytes, _ := json.Marshal(wsMessage)
+					conn.WriteMessage(websocket.TextMessage, jsonBytes)
+				}
+				s.testCallMu.RUnlock()
+
+				seqNum++
+			}
+
+			return nil
+		})
+
+		if err != nil {
+			s.logger.Error("convertAndSend synthesis failed", "callId", req.CallID, "error", err)
+		} else {
+			s.logger.Info("convertAndSend synthesis complete", "callId", req.CallID)
+		}
+	}()
+
+	// Respond immediately
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]interface{}{
+		"status": "streaming",
+		"callId": req.CallID,
+	})
 }
 
 // ============ gRPC Server ============

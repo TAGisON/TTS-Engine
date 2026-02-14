@@ -243,10 +243,10 @@ func (e *Engine) SynthesizeStream(req *SynthesisRequest, callback func(chunk aud
 		return err
 	}
 
-	// Send in chunks of ~20ms
-	chunkSize := result.SampleRate * 20 / 1000
+	// Send in chunks of ~5ms for maximum real-time performance
+	chunkSize := result.SampleRate * 5 / 1000
 	if chunkSize == 0 {
-		chunkSize = 320
+		chunkSize = 110
 	}
 
 	var seqNum uint32
