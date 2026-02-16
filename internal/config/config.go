@@ -15,10 +15,35 @@ type Config struct {
 	Audio      AudioConfig      `json:"audio"`
 	RTP        RTPConfig        `json:"rtp"`
 	Embeddings EmbeddingsConfig `json:"embeddings"`
+	Training   TrainingConfig   `json:"training"`
 	Security   SecurityConfig   `json:"security"`
 	Logging    LoggingConfig    `json:"logging"`
 	Metrics    MetricsConfig    `json:"metrics"`
 	Resources  ResourceConfig   `json:"resources"`
+}
+
+// TrainingConfig defines voice model training settings.
+type TrainingConfig struct {
+	Enabled          bool    `json:"enabled"`
+	PythonPath       string  `json:"python_path"`        // Path to python binary (auto-detect if empty)
+	VenvDir          string  `json:"venv_dir"`           // Virtual environment directory
+	DatasetDir       string  `json:"dataset_dir"`        // Training dataset output directory
+	CheckpointDir    string  `json:"checkpoint_dir"`     // Model checkpoint directory
+	CustomModelDir   string  `json:"custom_model_dir"`   // Output directory for trained ONNX models
+	Epochs           int     `json:"epochs"`             // Training epochs (more = better quality, slower)
+	BatchSize        int     `json:"batch_size"`         // Training batch size (lower for CPU)
+	LearningRate     float64 `json:"learning_rate"`      // Learning rate for fine-tuning
+	ValidationSplit  float64 `json:"validation_split"`   // Fraction of data for validation
+	MinAudioSec      float64 `json:"min_audio_sec"`      // Minimum reference audio duration
+	MaxAudioSec      float64 `json:"max_audio_sec"`      // Maximum reference audio duration
+	SegmentLengthSec float64 `json:"segment_length_sec"` // Target utterance segment length
+	SampleRate       int     `json:"sample_rate"`        // Training sample rate
+	NumWorkers       int     `json:"num_workers"`        // Data loading workers
+	QualityTarget    float64 `json:"quality_target"`     // Target similarity % (training stops when reached)
+	MaxTrainingHours float64 `json:"max_training_hours"` // Maximum training time in hours
+	AutoDownload     bool    `json:"auto_download"`      // Auto-download base model if missing
+	BaseModel        string  `json:"base_model"`         // Base Piper model for fine-tuning
+	UseGPU           bool    `json:"use_gpu"`            // Use GPU if available (CUDA)
 }
 
 // ServerConfig defines server endpoint settings.
@@ -194,6 +219,27 @@ func DefaultConfig() *Config {
 			MaxAudioDuration: 120.0,
 			MinSNR:           20.0,
 			RequiredSR:       16000,
+		},
+		Training: TrainingConfig{
+			Enabled:          true,
+			VenvDir:          "./tools/training_venv",
+			DatasetDir:       "./data/training_datasets",
+			CheckpointDir:    "./data/checkpoints",
+			CustomModelDir:   "./models/voices/custom",
+			Epochs:           500,
+			BatchSize:        4,
+			LearningRate:     0.001,
+			ValidationSplit:  0.1,
+			MinAudioSec:      5.0,
+			MaxAudioSec:      600.0,
+			SegmentLengthSec: 8.0,
+			SampleRate:       22050,
+			NumWorkers:       2,
+			QualityTarget:    80.0,
+			MaxTrainingHours: 12.0,
+			AutoDownload:     true,
+			BaseModel:        "auto",
+			UseGPU:           false,
 		},
 		Security: SecurityConfig{
 			JWTEnabled:    false,

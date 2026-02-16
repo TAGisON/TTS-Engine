@@ -1,0 +1,10 @@
+{
+  "train_samples": 10,
+  "val_samples": 2,
+  "total_duration_sec": 40.14,
+  "sample_rate": 22050,
+  "base_model": "hi_IN-pratham-medium",
+  "train_list": "train.txt",
+  "val_list": "val.txt",
+  "config": "config.json"
+}

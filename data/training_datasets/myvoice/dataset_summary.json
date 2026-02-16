@@ -1,0 +1,10 @@
+{
+  "num_segments": 12,
+  "total_duration_sec": 40.14,
+  "sample_rate": 22050,
+  "base_model": "hi_IN-pratham-medium",
+  "detected_gender": "male",
+  "detected_language": "hi",
+  "f0_mean": 199.10739135742188,
+  "f0_range": "103-424Hz"
+}

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"runtime"
 	"syscall"
 	"time"
 
@@ -52,6 +53,17 @@ func main() {
 		"version", version,
 		"commit", gitCommit,
 		"build_time", buildTime,
+	)
+
+	// CPU optimization: set GOMAXPROCS to available CPUs
+	numCPU := runtime.NumCPU()
+	prevProcs := runtime.GOMAXPROCS(numCPU)
+	logger.Info("cpu_config",
+		"num_cpu", numCPU,
+		"gomaxprocs", numCPU,
+		"prev_gomaxprocs", prevProcs,
+		"goarch", runtime.GOARCH,
+		"goos", runtime.GOOS,
 	)
 
 	// Initialize metrics

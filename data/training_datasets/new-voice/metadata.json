@@ -1,0 +1,44 @@
+{
+  "source_file": "new-voice.mp3",
+  "sample_rate": 22050,
+  "total_duration": 35.04,
+  "usable_duration": 25.32,
+  "num_segments": 7,
+  "segments": [
+    {
+      "file": "segment_0000.wav",
+      "duration": 3.18,
+      "text": ""
+    },
+    {
+      "file": "segment_0001.wav",
+      "duration": 4.52,
+      "text": ""
+    },
+    {
+      "file": "segment_0002.wav",
+      "duration": 2.84,
+      "text": ""
+    },
+    {
+      "file": "segment_0003.wav",
+      "duration": 2.36,
+      "text": ""
+    },
+    {
+      "file": "segment_0004.wav",
+      "duration": 2.74,
+      "text": ""
+    },
+    {
+      "file": "segment_0005.wav",
+      "duration": 5.16,
+      "text": ""
+    },
+    {
+      "file": "segment_0006.wav",
+      "duration": 4.52,
+      "text": ""
+    }
+  ]
+}

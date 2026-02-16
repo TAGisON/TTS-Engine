@@ -1,0 +1,68 @@
+{
+  "source_file": "human-hindi-sound.mp3",
+  "sample_rate": 22050,
+  "total_duration": 45.04,
+  "num_segments": 12,
+  "segments": [
+    {
+      "file": "segment_0000.wav",
+      "duration": 2.82,
+      "text": ""
+    },
+    {
+      "file": "segment_0001.wav",
+      "duration": 3.96,
+      "text": ""
+    },
+    {
+      "file": "segment_0002.wav",
+      "duration": 4.0,
+      "text": ""
+    },
+    {
+      "file": "segment_0003.wav",
+      "duration": 3.5,
+      "text": ""
+    },
+    {
+      "file": "segment_0004.wav",
+      "duration": 2.68,
+      "text": ""
+    },
+    {
+      "file": "segment_0005.wav",
+      "duration": 2.56,
+      "text": ""
+    },
+    {
+      "file": "segment_0006.wav",
+      "duration": 3.42,
+      "text": ""
+    },
+    {
+      "file": "segment_0007.wav",
+      "duration": 3.9,
+      "text": ""
+    },
+    {
+      "file": "segment_0008.wav",
+      "duration": 3.18,
+      "text": ""
+    },
+    {
+      "file": "segment_0009.wav",
+      "duration": 3.6,
+      "text": ""
+    },
+    {
+      "file": "segment_0010.wav",
+      "duration": 4.08,
+      "text": ""
+    },
+    {
+      "file": "segment_0011.wav",
+      "duration": 2.44,
+      "text": ""
+    }
+  ]
+}

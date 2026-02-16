@@ -2,7 +2,6 @@
 package tts
 
 import (
-	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"math/rand"
@@ -17,6 +16,7 @@ import (
 	"github.com/tts-engine/tts-engine/internal/audio"
 	"github.com/tts-engine/tts-engine/internal/config"
 	"github.com/tts-engine/tts-engine/internal/logging"
+	"github.com/tts-engine/tts-engine/internal/pool"
 )
 
 // Engine is the main TTS inference engine (offline, Piper-based).
@@ -450,8 +450,8 @@ func (e *Engine) synthesizeWithPiper(req *SynthesisRequest) ([]float32, int, err
 		sampleRate = 22050 // Piper default
 	}
 
-	// Read WAV file and extract PCM samples
-	samples, err := readWAVToFloat32(outFile)
+	// Read WAV file and extract PCM samples (using shared pool utility)
+	samples, _, err := pool.ReadWAVFile(outFile)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -470,15 +470,19 @@ func (e *Engine) resolveModelPath(voiceModel string) string {
 	// Search paths in order of priority
 	searchDirs := []string{}
 
-	// models/voices/ directory
+	// models/voices/ directory (including custom subdirectory)
 	if e.modelDir != "" {
+		searchDirs = append(searchDirs, filepath.Join(e.modelDir, "voices", "custom", voiceModel))
+		searchDirs = append(searchDirs, filepath.Join(e.modelDir, "voices", "custom"))
 		searchDirs = append(searchDirs, filepath.Join(e.modelDir, "voices"))
 		searchDirs = append(searchDirs, e.modelDir)
 	}
 
-	// Relative to project root
+	// Relative to project root (including custom models)
 	if e.projectRoot != "" {
 		searchDirs = append(searchDirs,
+			filepath.Join(e.projectRoot, "models", "voices", "custom", voiceModel),
+			filepath.Join(e.projectRoot, "models", "voices", "custom"),
 			filepath.Join(e.projectRoot, "models", "voices"),
 			filepath.Join(e.projectRoot, "models"),
 		)
@@ -681,25 +685,25 @@ var voiceForLanguage = map[string]string{
 	"hi":    "hi_IN-pratham-medium",
 	"hi_IN": "hi_IN-pratham-medium",
 	"hi-IN": "hi_IN-pratham-medium",
-	"bn":    "hi_IN-pratham-medium", // Bengali: use Hindi model (shared Indic phonemes)
+	"bn":    "hi_IN-pratham-medium", // Bengali: Hindi model (shared Devanagari-origin phonemes)
 	"bn_IN": "hi_IN-pratham-medium",
 	"bn-IN": "hi_IN-pratham-medium",
-	"ta":    "hi_IN-pratham-medium", // Tamil: use Hindi model
-	"ta_IN": "hi_IN-pratham-medium",
-	"ta-IN": "hi_IN-pratham-medium",
+	"ta":    "te_IN-maya-medium", // Tamil: Telugu model (Dravidian family, closer phoneme set)
+	"ta_IN": "te_IN-maya-medium",
+	"ta-IN": "te_IN-maya-medium",
 	"te":    "te_IN-maya-medium",
 	"te_IN": "te_IN-maya-medium",
 	"te-IN": "te_IN-maya-medium",
-	"kn":    "hi_IN-pratham-medium", // Kannada: use Hindi model
-	"kn_IN": "hi_IN-pratham-medium",
-	"kn-IN": "hi_IN-pratham-medium",
-	"mr":    "ne_NP-google-medium", // Marathi: Nepali model (Devanagari)
-	"mr_IN": "ne_NP-google-medium",
-	"mr-IN": "ne_NP-google-medium",
-	"gu":    "ne_NP-google-medium", // Gujarati: Nepali model
-	"gu_IN": "ne_NP-google-medium",
-	"gu-IN": "ne_NP-google-medium",
-	"pa":    "hi_IN-pratham-medium", // Panjabi: use Hindi model
+	"kn":    "te_IN-venkatesh-medium", // Kannada: Telugu model (Dravidian family)
+	"kn_IN": "te_IN-venkatesh-medium",
+	"kn-IN": "te_IN-venkatesh-medium",
+	"mr":    "hi_IN-pratham-medium", // Marathi: Hindi model (Devanagari script)
+	"mr_IN": "hi_IN-pratham-medium",
+	"mr-IN": "hi_IN-pratham-medium",
+	"gu":    "hi_IN-pratham-medium", // Gujarati: Hindi model (derived from Devanagari)
+	"gu_IN": "hi_IN-pratham-medium",
+	"gu-IN": "hi_IN-pratham-medium",
+	"pa":    "hi_IN-pratham-medium", // Punjabi: Hindi model (related script & phonemes)
 	"pa_IN": "hi_IN-pratham-medium",
 	"pa-IN": "hi_IN-pratham-medium",
 	"ne":    "ne_NP-google-medium",
@@ -828,58 +832,11 @@ func (e *Engine) Close() error {
 	return nil
 }
 
-// readWAVToFloat32 reads a 16-bit PCM WAV file and returns float32 samples.
+// readWAVToFloat32 is DEPRECATED — use pool.ReadWAVFile instead.
+// Kept as a thin wrapper for any remaining internal callers.
 func readWAVToFloat32(path string) ([]float32, error) {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return nil, fmt.Errorf("failed to read WAV file: %w", err)
-	}
-
-	if len(data) < 44 {
-		return nil, fmt.Errorf("WAV file too small: %d bytes", len(data))
-	}
-
-	if string(data[0:4]) != "RIFF" || string(data[8:12]) != "WAVE" {
-		return nil, fmt.Errorf("not a valid WAV file")
-	}
-
-	// Find "data" chunk (handles variable header sizes)
-	dataOffset := -1
-	dataSize := 0
-	for i := 12; i < len(data)-8; {
-		chunkID := string(data[i : i+4])
-		chunkSize := int(binary.LittleEndian.Uint32(data[i+4 : i+8]))
-		if chunkID == "data" {
-			dataOffset = i + 8
-			dataSize = chunkSize
-			break
-		}
-		i += 8 + chunkSize
-		if i%2 != 0 {
-			i++
-		}
-	}
-
-	if dataOffset < 0 {
-		return nil, fmt.Errorf("no data chunk found in WAV")
-	}
-
-	if dataOffset+dataSize > len(data) {
-		dataSize = len(data) - dataOffset
-	}
-
-	numSamples := dataSize / 2
-	samples := make([]float32, numSamples)
-	for i := 0; i < numSamples; i++ {
-		offset := dataOffset + i*2
-		if offset+2 > len(data) {
-			break
-		}
-		sample16 := int16(binary.LittleEndian.Uint16(data[offset : offset+2]))
-		samples[i] = float32(sample16) / 32768.0
-	}
-
-	return samples, nil
+	samples, _, err := pool.ReadWAVFile(path)
+	return samples, err
 }
 
 // preprocessText converts text to phonemes using language-specific G2P.

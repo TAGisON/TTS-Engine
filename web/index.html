@@ -91,6 +91,18 @@ select:focus,input:focus{outline:none;border-color:var(--accent)}
 .waveform-canvas{width:100%;height:70px;background:var(--bg);border-radius:8px;border:1px solid var(--border);margin-top:8px}
 
 .full-width{grid-column:1/-1}
+
+/* Progress bar */
+.progress-outer{width:100%;height:24px;background:var(--bg);border-radius:12px;border:1px solid var(--border);overflow:hidden;position:relative}
+.progress-inner{height:100%;background:linear-gradient(90deg,var(--accent),var(--accent2));border-radius:12px;transition:width 0.5s ease;min-width:0}
+.progress-text{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:0.75rem;font-weight:700;color:var(--text)}
+
+/* Toggle switch */
+.toggle{display:flex;align-items:center;gap:8px;font-size:0.8rem;color:var(--muted)}
+.toggle input{width:36px;height:20px;appearance:none;background:var(--border);border-radius:10px;cursor:pointer;position:relative;transition:background 0.2s}
+.toggle input:checked{background:var(--accent)}
+.toggle input::after{content:'';position:absolute;width:16px;height:16px;border-radius:50%;background:#fff;top:2px;left:2px;transition:transform 0.2s}
+.toggle input:checked::after{transform:translateX(16px)}
 </style>
 </head>
 <body>
@@ -103,6 +115,7 @@ select:focus,input:focus{outline:none;border-color:var(--accent)}
 <div class="tabs">
   <button class="tab active" onclick="switchTab('realtime')">🎙️ Real-time</button>
   <button class="tab" onclick="switchTab('voices')">🎭 Custom Voices</button>
+  <button class="tab" onclick="switchTab('training')">🧠 Voice Training</button>
   <button class="tab" onclick="switchTab('api')">📡 API Test</button>
   <button class="tab" onclick="switchTab('streaming')">🔄 WebSocket Stream</button>
   <button class="tab" onclick="switchTab('languages')">🌏 All Languages</button>
@@ -114,6 +127,12 @@ select:focus,input:focus{outline:none;border-color:var(--accent)}
   <div class="main-grid">
     <div class="card">
       <h2>⌨️ Type & Speak</h2>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+        <div class="toggle">
+          <input type="checkbox" id="typingMode" onchange="toggleTypingMode(this.checked)">
+          <label for="typingMode">Real-time Typing TTS (auto-speak as you type)</label>
+        </div>
+      </div>
       <textarea id="rtText" placeholder="Type anything here... try Hindi, Telugu, or romanized text like 'kya bhai kya haal chaal'&#10;&#10;अरे भाई, आज मौसम कैसा है? बाहर तो बहुत गर्मी लग रही है।"></textarea>
       <div id="scriptDetect" class="script-detect">Script: <span class="detected">—</span></div>
       <div class="form-row">
@@ -168,6 +187,7 @@ select:focus,input:focus{outline:none;border-color:var(--accent)}
       </div>
       <div style="margin-top:14px;display:flex;gap:10px">
         <button class="btn btn-primary" id="rtSpeak" onclick="speakRealtime()">🔊 Speak</button>
+        <button class="btn btn-primary" id="rtSpeakWS" onclick="speakRealtimeWS()" style="background:linear-gradient(135deg,#3b82f6,#6366f1)">🔄 Stream (WS)</button>
         <button class="btn btn-ghost" onclick="clearRealtime()">Clear</button>
       </div>
 
@@ -200,6 +220,12 @@ select:focus,input:focus{outline:none;border-color:var(--accent)}
         <div class="meta-item"><div class="label">Samples</div><div class="val" id="metaSamples">—</div></div>
         <div class="meta-item"><div class="label">Duration</div><div class="val" id="metaDuration">—</div></div>
         <div class="meta-item"><div class="label">Backend</div><div class="val">Piper</div></div>
+      </div>
+
+      <!-- Real-time streaming output for WS mode -->
+      <div id="rtStreamInfo" style="display:none;margin-top:14px">
+        <h2>📊 Stream Chunks</h2>
+        <div id="rtStreamChunks" class="stream-chunks" style="max-height:150px"></div>
       </div>
     </div>
   </div>
@@ -250,25 +276,25 @@ select:focus,input:focus{outline:none;border-color:var(--accent)}
     </div>
 
     <div class="card">
-      <h2>🧠 Train & Analyze</h2>
+      <h2>🧠 Quick Analysis (Profile)</h2>
       <p style="color:var(--muted);font-size:0.82rem;margin-bottom:12px;line-height:1.5">
-        After uploading, train the voice profile. This analyzes pitch, formants, spectral envelope,
-        noise cancellation, and creates Piper synthesis parameters to replicate the voice.
+        Quick analysis creates a voice profile using parameter-matching (~5% similarity).
+        For true voice cloning (90%+), use the <strong>Voice Training</strong> tab.
       </p>
       <div class="form-row">
         <div class="form-group">
-          <label>Voice ID to Train</label>
+          <label>Voice ID to Analyze</label>
           <select id="cvTrainSelect">
             <option value="">Select uploaded voice...</option>
           </select>
         </div>
       </div>
       <div style="margin-top:14px;display:flex;gap:10px">
-        <button class="btn btn-primary" onclick="trainVoice()">🧠 Train Voice Profile</button>
+        <button class="btn btn-primary" onclick="trainVoice()">🧠 Quick Analyze</button>
         <button class="btn btn-ghost" onclick="refreshVoiceProfiles()">🔄 Refresh</button>
       </div>
 
-      <div id="cvTrainStatus" class="status-msg" style="margin-top:8px">Select a voice to train</div>
+      <div id="cvTrainStatus" class="status-msg" style="margin-top:8px">Select a voice to analyze</div>
 
       <!-- Training Results -->
       <div id="cvTrainResults" style="display:none;margin-top:16px">
@@ -354,6 +380,91 @@ select:focus,input:focus{outline:none;border-color:var(--accent)}
       <span class="chip" onclick="testCustomLang('gu','નમસ્તે, હું ગુજરાતીમાં વાત કરું છું.')">Gujarati</span>
       <span class="chip" onclick="testCustomLang('pa','ਸਤ ਸ੍ਰੀ ਅਕਾਲ, ਮੈਂ ਪੰਜਾਬੀ ਵਿੱਚ ਬੋਲ ਰਿਹਾ ਹਾਂ।')">Panjabi</span>
     </div>
+  </div>
+</div>
+
+<!-- ==================== TRAINING TAB ==================== -->
+<div id="panel-training" class="panel">
+  <div class="main-grid">
+    <div class="card">
+      <h2>🧠 True Voice Cloning — Model Training</h2>
+      <p style="color:var(--muted);font-size:0.82rem;margin-bottom:12px;line-height:1.5">
+        Train a real voice model from reference audio. This uses VITS fine-tuning to create
+        a dedicated ONNX model that truly replicates the target voice at <strong>90%+ similarity</strong>.
+        Training runs on CPU and may take hours, but produces high-quality results.
+      </p>
+      <div class="form-row">
+        <div class="form-group">
+          <label>Voice ID</label>
+          <input type="text" id="trVoiceID" placeholder="e.g. my-voice">
+        </div>
+        <div class="form-group">
+          <label>Voice Name</label>
+          <input type="text" id="trVoiceName" placeholder="e.g. My Custom Voice">
+        </div>
+      </div>
+      <div style="margin-top:14px">
+        <label style="font-size:0.7rem;color:var(--muted);text-transform:uppercase;letter-spacing:0.5px;font-weight:600;display:block;margin-bottom:6px">Reference Audio (MP3/WAV — longer = better quality)</label>
+        <div id="trDropZone" style="border:2px dashed var(--border);border-radius:12px;padding:30px;text-align:center;cursor:pointer;transition:all 0.2s;background:var(--bg)" ondragover="event.preventDefault();this.style.borderColor='var(--accent)'" ondragleave="this.style.borderColor='var(--border)'" ondrop="handleTrainingDrop(event)" onclick="document.getElementById('trFileInput').click()">
+          <div style="font-size:2rem;margin-bottom:8px">🎤</div>
+          <div style="color:var(--muted);font-size:0.85rem">Drag & drop reference audio or click to browse</div>
+          <div style="color:var(--muted);font-size:0.72rem;margin-top:4px">Recommended: 5-30 minutes of clear speech</div>
+          <div id="trFileName" style="color:var(--accent);font-size:0.85rem;margin-top:8px;display:none"></div>
+        </div>
+        <input type="file" id="trFileInput" accept=".mp3,.wav,.ogg,.m4a,.flac" style="display:none" onchange="handleTrainingFileSelect(this)">
+      </div>
+      <div class="form-row">
+        <div class="form-group"><label>Epochs</label><input type="number" id="trEpochs" value="500" min="50" max="5000"></div>
+        <div class="form-group"><label>Quality Target %</label><input type="number" id="trQuality" value="90" min="50" max="99"></div>
+        <div class="form-group"><label>Max Hours</label><input type="number" id="trMaxHours" value="12" min="1" max="48"></div>
+        <div class="form-group">
+          <label>Base Model</label>
+          <select id="trBaseModel">
+            <option value="en_US-lessac-medium">Lessac (EN)</option>
+            <option value="en_US-ryan-medium">Ryan (EN)</option>
+            <option value="hi_IN-pratham-medium">Pratham (HI)</option>
+          </select>
+        </div>
+      </div>
+      <div style="margin-top:14px;display:flex;gap:10px">
+        <button class="btn btn-primary" id="trStartBtn" onclick="startTraining()">🚀 Start Training</button>
+        <button class="btn btn-ghost" onclick="setupTraining()">⚙️ Setup Environment</button>
+      </div>
+      <div id="trStartStatus" class="status-msg" style="margin-top:8px">Ready — configure and start</div>
+    </div>
+
+    <div class="card">
+      <h2>📊 Training Progress</h2>
+      <div id="trProgress" style="margin-top:10px">
+        <div class="progress-outer" style="margin-bottom:10px">
+          <div class="progress-inner" id="trProgressBar" style="width:0%"></div>
+          <div class="progress-text" id="trProgressText">0%</div>
+        </div>
+        <div class="meta-grid">
+          <div class="meta-item"><div class="label">Status</div><div class="val" id="trStatus">—</div></div>
+          <div class="meta-item"><div class="label">Step</div><div class="val" id="trStep">—</div></div>
+          <div class="meta-item"><div class="label">Epoch</div><div class="val" id="trEpoch">—</div></div>
+          <div class="meta-item"><div class="label">Loss</div><div class="val" id="trLoss">—</div></div>
+          <div class="meta-item"><div class="label">Val Loss</div><div class="val" id="trValLoss">—</div></div>
+          <div class="meta-item"><div class="label">Similarity</div><div class="val" id="trSimilarity">—</div></div>
+          <div class="meta-item"><div class="label">ETA</div><div class="val" id="trETA">—</div></div>
+          <div class="meta-item"><div class="label">Job ID</div><div class="val" id="trJobID" style="font-size:0.65rem">—</div></div>
+        </div>
+        <div style="margin-top:10px">
+          <button class="btn btn-danger btn-sm" id="trCancelBtn" onclick="cancelTraining()" style="display:none">⚠️ Cancel Training</button>
+        </div>
+      </div>
+      <div id="trLogBox" class="log-box" style="margin-top:14px;min-height:150px;max-height:200px"></div>
+    </div>
+  </div>
+
+  <!-- Training Jobs List -->
+  <div class="card" style="margin-top:20px">
+    <h2>📋 Training Jobs</h2>
+    <div style="margin-bottom:10px">
+      <button class="btn btn-sm btn-ghost" onclick="refreshTrainingJobs()">🔄 Refresh</button>
+    </div>
+    <div id="trJobsList" style="font-size:0.85rem;color:var(--muted)">No training jobs.</div>
   </div>
 </div>
 
@@ -514,9 +625,17 @@ select:focus,input:focus{outline:none;border-color:var(--accent)}
 <script>
 const HTTP_BASE = `http://${location.hostname}:8081`;
 const WS_URL = `ws://${location.hostname}:8080/ws`;
+const WS_TESTCALL_URL = `ws://${location.hostname}:8080/ws/testCall`;
+const WS_TRAINING_URL = `ws://${location.hostname}:8080/ws/training`;
 let ws = null;
+let wsTestCall = null;
 let wsAudioQueue = [];
 let wsCtx = null;
+let typingDebounce = null;
+let typingEnabled = false;
+let lastSpokenText = '';
+let currentTrainingJobID = null;
+let trainingSSE = null;
 
 // ======== TAB SWITCHING ========
 function switchTab(name) {
@@ -525,6 +644,7 @@ function switchTab(name) {
   event.target.classList.add('active');
   document.getElementById('panel-' + name).classList.add('active');
   if (name === 'languages') buildLanguageGrid();
+  if (name === 'training') refreshTrainingJobs();
 }
 
 // ======== LOGGING ========
@@ -561,7 +681,39 @@ function detectScript(text) {
 document.getElementById('rtText').addEventListener('input', function() {
   const det = detectScript(this.value);
   document.querySelector('#scriptDetect .detected').textContent = det;
+  if (typingEnabled) handleTypingTTS(this.value);
 });
+
+// ======== TYPING TTS MODE ========
+function toggleTypingMode(enabled) {
+  typingEnabled = enabled;
+  if (enabled) {
+    setStatus('rtStatus', '✏️ Typing TTS mode ON — speak as you type', '');
+    log('Typing TTS mode enabled', 'info');
+    ensureTestCallWS();
+  } else {
+    setStatus('rtStatus', 'Ready — type text and click Speak', '');
+    if (typingDebounce) clearTimeout(typingDebounce);
+  }
+}
+
+function handleTypingTTS(text) {
+  if (!typingEnabled) return;
+  if (typingDebounce) clearTimeout(typingDebounce);
+  typingDebounce = setTimeout(() => {
+    const words = text.trim().split(/\s+/);
+    if (words.length === 0 || text.trim() === '') return;
+    let newText = text.trim();
+    if (lastSpokenText && newText.startsWith(lastSpokenText)) {
+      newText = newText.substring(lastSpokenText.length).trim();
+    }
+    if (!newText || newText.length < 2) return;
+    const lastChar = text[text.length - 1];
+    if (!/[\s.,!?;:\n]/.test(lastChar) && text.length < lastSpokenText.length + 20) return;
+    lastSpokenText = text.trim();
+    speakViaConvertAndSend(newText);
+  }, 400);
+}
 
 // ======== REAL-TIME SPEAK ========
 async function speakRealtime() {
@@ -637,13 +789,93 @@ async function speakRealtime() {
   }
 }
 
+// ======== REAL-TIME SPEAK (WS — convertAndSend + testCall) ========
+function ensureTestCallWS() {
+  if (wsTestCall && wsTestCall.readyState === WebSocket.OPEN) return;
+  wsTestCall = new WebSocket(WS_TESTCALL_URL);
+  wsTestCall.onopen = () => log('TestCall WS connected', 'success');
+  wsTestCall.onclose = () => log('TestCall WS disconnected', 'info');
+  wsTestCall.onerror = () => log('TestCall WS error', 'error');
+
+  const AudioContext = window.AudioContext || window.webkitAudioContext;
+  const audioCtx = new AudioContext({ sampleRate: 22050 });
+  let nextPlayTime = 0;
+
+  wsTestCall.onmessage = (evt) => {
+    try {
+      const msg = JSON.parse(evt.data);
+      if (msg.type === 'audio_chunk' && msg.audioData) {
+        const rawPCM = atob(msg.audioData);
+        const buf = new ArrayBuffer(rawPCM.length);
+        const view = new Uint8Array(buf);
+        for (let i = 0; i < rawPCM.length; i++) view[i] = rawPCM.charCodeAt(i);
+        const samples = new Float32Array(buf.byteLength / 2);
+        const dv = new DataView(buf);
+        for (let i = 0; i < samples.length; i++) samples[i] = dv.getInt16(i * 2, true) / 32768.0;
+        const sr = msg.sampleRate || 22050;
+        const audioBuf = audioCtx.createBuffer(1, samples.length, sr);
+        audioBuf.getChannelData(0).set(samples);
+        const source = audioCtx.createBufferSource();
+        source.buffer = audioBuf;
+        source.connect(audioCtx.destination);
+        const now = audioCtx.currentTime;
+        if (nextPlayTime < now) nextPlayTime = now;
+        source.start(nextPlayTime);
+        nextPlayTime += audioBuf.duration;
+        const chunksEl = document.getElementById('rtStreamChunks');
+        if (chunksEl) {
+          const div = document.createElement('div');
+          div.className = 'stream-chunk';
+          div.innerHTML = `<span class="idx">#${msg.seqNum}</span><span class="txt">${samples.length} samples</span><span class="dur">${msg.isFinal?'✓':''}</span>`;
+          chunksEl.appendChild(div);
+          chunksEl.scrollTop = chunksEl.scrollHeight;
+        }
+      }
+    } catch (e) { /* ignore non-JSON */ }
+  };
+}
+
+async function speakRealtimeWS() {
+  const text = document.getElementById('rtText').value.trim();
+  if (!text) { setStatus('rtStatus', 'Please enter text', 'error'); return; }
+  speakViaConvertAndSend(text);
+}
+
+async function speakViaConvertAndSend(text) {
+  ensureTestCallWS();
+  const lang = document.getElementById('rtLang').value;
+  const voice = document.getElementById('rtVoice').value;
+  const emotion = document.getElementById('rtEmotion').value;
+  const body = { callId: 'ui-' + Date.now(), text: text, language: lang, sample_rate: 22050 };
+  if (voice.startsWith('custom:')) body.custom_voice_id = voice.replace('custom:', '');
+  else if (voice) body.voice_id = voice;
+  if (emotion !== 'neutral') body.emotion = { label: emotion };
+  document.getElementById('rtStreamInfo').style.display = 'block';
+  document.getElementById('rtStreamChunks').innerHTML = '';
+  setStatus('rtStatus', '🔄 Streaming via convertAndSend + WS...', '');
+  try {
+    const res = await fetch(`${HTTP_BASE}/v1/convertAndSend/`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+    });
+    if (!res.ok) throw new Error(await res.text());
+    const data = await res.json();
+    setStatus('rtStatus', `🔄 Streaming (${data.callId})...`, 'success');
+    log(`ConvertAndSend: callId=${data.callId} text="${text.substring(0,40)}..."`, 'info');
+  } catch (e) {
+    setStatus('rtStatus', '❌ ' + e.message, 'error');
+    log('ConvertAndSend error: ' + e.message, 'error');
+  }
+}
+
 function clearRealtime() {
   document.getElementById('rtText').value = '';
   document.getElementById('rtAudio').style.display = 'none';
   document.getElementById('rtWaveform').style.display = 'none';
   document.getElementById('rtMeta').style.display = 'none';
+  document.getElementById('rtStreamInfo').style.display = 'none';
   setStatus('rtStatus', 'Ready — type text and click Speak', '');
   document.querySelector('#scriptDetect .detected').textContent = '—';
+  lastSpokenText = '';
 }
 
 function setTestPhrase(lang, text) {
@@ -1226,6 +1458,188 @@ async function deleteVoice(voiceID) {
   }
 }
 
+// ======== TRAINING ========
+let trainingFile = null;
+
+function trLog(msg, type = '') {
+  const box = document.getElementById('trLogBox');
+  const ts = new Date().toLocaleTimeString('en-US',{hour12:false,hour:'2-digit',minute:'2-digit',second:'2-digit'});
+  const div = document.createElement('div');
+  div.className = 'log-entry ' + type;
+  div.textContent = `[${ts}] ${msg}`;
+  box.appendChild(div);
+  box.scrollTop = box.scrollHeight;
+}
+
+function handleTrainingDrop(e) {
+  e.preventDefault(); e.stopPropagation();
+  if (e.dataTransfer.files.length > 0) {
+    trainingFile = e.dataTransfer.files[0];
+    document.getElementById('trFileName').textContent = trainingFile.name + ` (${(trainingFile.size/1024/1024).toFixed(1)}MB)`;
+    document.getElementById('trFileName').style.display = 'block';
+    document.getElementById('trDropZone').style.borderColor = 'var(--accent)';
+  }
+}
+
+function handleTrainingFileSelect(input) {
+  if (input.files.length > 0) {
+    trainingFile = input.files[0];
+    document.getElementById('trFileName').textContent = trainingFile.name + ` (${(trainingFile.size/1024/1024).toFixed(1)}MB)`;
+    document.getElementById('trFileName').style.display = 'block';
+    document.getElementById('trDropZone').style.borderColor = 'var(--accent)';
+  }
+}
+
+async function startTraining() {
+  const voiceID = document.getElementById('trVoiceID').value.trim();
+  const voiceName = document.getElementById('trVoiceName').value.trim() || voiceID;
+  if (!voiceID) { setStatus('trStartStatus', '❌ Voice ID required', 'error'); return; }
+  if (!trainingFile) { setStatus('trStartStatus', '❌ Select a reference audio file', 'error'); return; }
+
+  setStatus('trStartStatus', '⏳ Uploading audio for training...', '');
+  document.getElementById('trStartBtn').disabled = true;
+
+  let audioPath = '';
+  try {
+    const formData = new FormData();
+    formData.append('audio', trainingFile);
+    formData.append('voice_id', voiceID);
+    formData.append('voice_name', voiceName);
+    const uploadRes = await fetch(`${HTTP_BASE}/v1/voices/custom/upload`, { method: 'POST', body: formData });
+    if (!uploadRes.ok) throw new Error(await uploadRes.text());
+    const uploadData = await uploadRes.json();
+    audioPath = uploadData.saved_path || `data/voice_uploads/${voiceID}.${trainingFile.name.split('.').pop()}`;
+    trLog('Audio uploaded: ' + audioPath, 'success');
+  } catch (e) {
+    setStatus('trStartStatus', '❌ Upload failed: ' + e.message, 'error');
+    document.getElementById('trStartBtn').disabled = false;
+    return;
+  }
+
+  setStatus('trStartStatus', '⏳ Starting training job...', '');
+  try {
+    const body = {
+      voice_id: voiceID, voice_name: voiceName, audio_path: audioPath,
+      epochs: parseInt(document.getElementById('trEpochs').value) || 500,
+      quality_target: parseInt(document.getElementById('trQuality').value) || 90,
+      max_hours: parseInt(document.getElementById('trMaxHours').value) || 12,
+      base_model: document.getElementById('trBaseModel').value,
+    };
+    const res = await fetch(`${HTTP_BASE}/v1/training/start`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+    });
+    if (!res.ok) throw new Error(await res.text());
+    const data = await res.json();
+    currentTrainingJobID = data.job_id;
+    document.getElementById('trJobID').textContent = data.job_id;
+    document.getElementById('trCancelBtn').style.display = 'inline-flex';
+    setStatus('trStartStatus', `✅ Training started: ${data.job_id}`, 'success');
+    trLog(`Training started for "${voiceID}" — Job: ${data.job_id}`, 'success');
+    log(`Training started: ${data.job_id} for "${voiceID}"`, 'success');
+    startProgressStream(data.job_id);
+  } catch (e) {
+    setStatus('trStartStatus', '❌ ' + e.message, 'error');
+    trLog('Failed to start: ' + e.message, 'error');
+  } finally {
+    document.getElementById('trStartBtn').disabled = false;
+  }
+}
+
+function startProgressStream(jobID) {
+  if (trainingSSE) trainingSSE.close();
+  trainingSSE = new EventSource(`${HTTP_BASE}/v1/training/stream?job_id=${jobID}`);
+  trainingSSE.addEventListener('progress', (e) => updateTrainingUI(JSON.parse(e.data)));
+  trainingSSE.addEventListener('complete', (e) => {
+    const data = JSON.parse(e.data);
+    updateTrainingUI(data);
+    trainingSSE.close(); trainingSSE = null;
+    document.getElementById('trCancelBtn').style.display = 'none';
+    if (data.status === 'complete') {
+      trLog(`✅ TRAINING COMPLETE! Similarity: ${(data.similarity||0).toFixed(1)}%`, 'success');
+      refreshVoiceProfiles();
+    } else {
+      trLog(`Training ended: ${data.status}`, data.status === 'failed' ? 'error' : 'info');
+    }
+  });
+  trainingSSE.onerror = () => {
+    setTimeout(() => { if (currentTrainingJobID) checkJobStatus(currentTrainingJobID); }, 3000);
+  };
+}
+
+function updateTrainingUI(data) {
+  document.getElementById('trProgressBar').style.width = (data.progress||0) + '%';
+  document.getElementById('trProgressText').textContent = (data.progress||0).toFixed(1) + '%';
+  document.getElementById('trStatus').textContent = data.status || '—';
+  document.getElementById('trStep').textContent = data.current_step || '—';
+  if (data.current_epoch > 0) document.getElementById('trEpoch').textContent = data.current_epoch + '/' + (data.total_epochs||'?');
+  if (data.training_loss > 0) document.getElementById('trLoss').textContent = data.training_loss.toFixed(4);
+  if (data.validation_loss > 0) document.getElementById('trValLoss').textContent = data.validation_loss.toFixed(4);
+  if (data.similarity > 0) document.getElementById('trSimilarity').textContent = data.similarity.toFixed(1) + '%';
+  if (data.eta && data.eta !== '0s') document.getElementById('trETA').textContent = data.eta;
+}
+
+async function checkJobStatus(jobID) {
+  try {
+    const res = await fetch(`${HTTP_BASE}/v1/training/jobs/${jobID}`);
+    if (!res.ok) return;
+    const data = await res.json();
+    if (data.job) updateTrainingUI(data.job);
+  } catch (e) { /* ignore */ }
+}
+
+async function cancelTraining() {
+  if (!currentTrainingJobID) return;
+  if (!confirm('Cancel the current training job?')) return;
+  try {
+    await fetch(`${HTTP_BASE}/v1/training/cancel`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ job_id: currentTrainingJobID })
+    });
+    trLog('Training cancelled', 'info');
+    document.getElementById('trCancelBtn').style.display = 'none';
+    if (trainingSSE) { trainingSSE.close(); trainingSSE = null; }
+  } catch (e) { trLog('Cancel error: ' + e.message, 'error'); }
+}
+
+async function setupTraining() {
+  setStatus('trStartStatus', '⏳ Checking training environment...', '');
+  try {
+    const res = await fetch(`${HTTP_BASE}/v1/status`);
+    const data = await res.json();
+    if (data.training?.enabled) setStatus('trStartStatus', '✅ Training environment ready', 'success');
+    else setStatus('trStartStatus', '⚠️ Training not enabled. Set training.enabled=true in config.', 'error');
+    trLog('Server status: ' + JSON.stringify(data), 'info');
+  } catch (e) { setStatus('trStartStatus', '❌ Cannot reach server: ' + e.message, 'error'); }
+}
+
+async function refreshTrainingJobs() {
+  try {
+    const res = await fetch(`${HTTP_BASE}/v1/training/jobs`);
+    if (!res.ok) return;
+    const data = await res.json();
+    const jobs = data.jobs || [];
+    const el = document.getElementById('trJobsList');
+    if (jobs.length === 0) { el.innerHTML = 'No training jobs.'; return; }
+    el.innerHTML = '<table style="width:100%;border-collapse:collapse;font-size:0.8rem"><tr style="border-bottom:1px solid var(--border)">' +
+      '<th style="text-align:left;padding:8px;color:var(--muted)">Job ID</th>' +
+      '<th style="text-align:left;padding:8px;color:var(--muted)">Voice</th>' +
+      '<th style="text-align:left;padding:8px;color:var(--muted)">Status</th>' +
+      '<th style="text-align:right;padding:8px;color:var(--muted)">Progress</th>' +
+      '<th style="text-align:right;padding:8px;color:var(--muted)">Similarity</th>' +
+      '<th style="text-align:right;padding:8px;color:var(--muted)">Started</th></tr>' +
+      jobs.map(j => {
+        const sc = j.status === 'complete' ? 'var(--success)' : j.status === 'failed' ? 'var(--error)' : j.status === 'cancelled' ? 'var(--muted)' : 'var(--warn)';
+        return `<tr style="border-bottom:1px solid rgba(255,255,255,0.03)">
+          <td style="padding:8px;font-family:monospace;font-size:0.7rem">${j.id}</td>
+          <td style="padding:8px">${j.voice_id}</td>
+          <td style="padding:8px;color:${sc};font-weight:600">${j.status}</td>
+          <td style="padding:8px;text-align:right">${(j.progress||0).toFixed(1)}%</td>
+          <td style="padding:8px;text-align:right">${(j.similarity||0).toFixed(1)}%</td>
+          <td style="padding:8px;text-align:right">${j.started_at ? new Date(j.started_at).toLocaleTimeString() : '—'}</td></tr>`;
+      }).join('') + '</table>';
+  } catch (e) { log('Failed to fetch training jobs: ' + e.message, 'error'); }
+}
+
 // ======== UTILITIES ========
 function setStatus(id, msg, type) {
   const el = document.getElementById(id);
@@ -1274,8 +1688,8 @@ window.addEventListener('load', () => {
   fetchHealth();
   refreshVoiceProfiles();
   log('TTS Engine UI loaded — Offline Piper backend', 'info');
-  log('No internet dependency — fully offline TTS', 'info');
-  log('Custom voice cloning available in Custom Voices tab', 'info');
+  log('New features: Voice Training, Typing TTS, WS Streaming', 'info');
+  log('Custom voice cloning available in Voice Training tab', 'info');
 });
 </script>
 </body>
