@@ -1,4 +1,4 @@
-.PHONY: all build test lint bench docker clean run help proto fmt vet coverage e2e perf report voicectl
+.PHONY: all build build-linux build-linux-arm64 test lint bench docker clean run help proto fmt vet coverage e2e perf report voicectl
 
 # --- Variables ---
 BINARY      := tts-engine
@@ -21,6 +21,16 @@ build: ## Build the server binary
 	@echo "==> Building $(BINARY)..."
 	CGO_ENABLED=0 $(GO) build -ldflags="$(LDFLAGS)" -o bin/$(BINARY) ./cmd/server
 	@echo "==> Built bin/$(BINARY)"
+
+build-linux: ## Build the server binary for Linux (amd64)
+	@echo "==> Building $(BINARY) for Linux..."
+	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 $(GO) build -ldflags="$(LDFLAGS)" -o bin/$(BINARY)-linux-amd64 ./cmd/server
+	@echo "==> Built bin/$(BINARY)-linux-amd64"
+
+build-linux-arm64: ## Build the server binary for Linux (arm64)
+	@echo "==> Building $(BINARY) for Linux ARM64..."
+	CGO_ENABLED=0 GOOS=linux GOARCH=arm64 $(GO) build -ldflags="$(LDFLAGS)" -o bin/$(BINARY)-linux-arm64 ./cmd/server
+	@echo "==> Built bin/$(BINARY)-linux-arm64"
 
 voicectl: ## Build the voicectl CLI
 	@echo "==> Building $(CLI_BINARY)..."
