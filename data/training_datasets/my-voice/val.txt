@@ -1,2 +1,0 @@
-wavs\segment_0001.wav|0|voice sample segment 2
-wavs\segment_0007.wav|0|voice sample segment 8

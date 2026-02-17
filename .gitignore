@@ -23,3 +23,79 @@ go.work.sum
 
 # env file
 .env
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+MANIFEST
+
+# Data directories (trained models, embeddings, etc.)
+data/checkpoints/
+data/embeddings/
+data/training_datasets/
+data/training_jobs/
+data/voice_profiles/
+data/voice_uploads/
+
+# Custom models
+models/custom/
+
+# Build artifacts
+bin/
+
+# Logs
+*.log
+
+# OS generated files
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+
+# IDE files
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Temporary files
+*.tmp
+*.temp
+
+# Progress reports (if generated)
+progress-report.json
+
+# Docker volumes
+volumes/
+
+# Kubernetes secrets or configs (if any)
+# Add specific patterns if needed
+
+# Node modules (if any JS)
+node_modules/
+
+# Coverage reports
+coverage.out
+*.cover
