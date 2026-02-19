@@ -1,6 +1,7 @@
-# If you prefer the allow list template instead of the deny list, see community template:
-# https://github.com/github/gitignore/blob/main/community/Golang/Go.AllowList.gitignore
-#
+# TTS-Engine .gitignore
+# Comprehensive ignore file for Go-based TTS project
+
+# --- Go Specific ---
 # Binaries for programs and plugins
 *.exe
 *.exe~
@@ -11,15 +12,139 @@
 # Test binary, built with `go test -c`
 *.test
 
-# Output of the go coverage tool, specifically when used with LiteIDE
+# Output of the go coverage tool
 *.out
-
-# Dependency directories (remove the comment below to include it)
-# vendor/
+coverage.html
 
 # Go workspace file
 go.work
 go.work.sum
 
-# env file
+# Dependency directories
+vendor/
+
+# --- Build Artifacts ---
+# Build directory
+bin/
+build/
+dist/
+
+# Generated files
+progress-report.json
+benchmark-results.txt
+perf-report.json
+perf-report-*.json
+
+# --- Python Specific (for scripts/) ---
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+MANIFEST
+
+# PyInstaller
+*.manifest
+*.spec
+
+# --- IDE and Editor Files ---
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# --- OS Specific ---
+# Windows
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+Icon
+._*
+.DocumentRevisions-V100
+.fseventsd
+.Spotlight-V100
+.TemporaryItems
+.Trashes
+.VolumeIcon.icns
+.com.apple.timemachine.donotpresent
+
+# Linux
+*~
+.fuse_hidden*
+.directory
+.Trash-*
+.nfs*
+
+# --- Logs and Temporary Files ---
+*.log
+*.tmp
+*.temp
+*.bak
+*.backup
+
+# --- Environment and Config ---
 .env
+.env.local
+.env.*.local
+config.local.yaml
+config.*.yaml
+
+# --- Data and Cache ---
+# Cache directories
+.cache/
+.tmp/
+temp/
+
+# Voice uploads (if generated)
+data/voice_uploads/
+test_stream/
+
+# --- Docker ---
+.dockerignore
+
+# --- Documentation Build ---
+docs/_build/
+*.pdf
+*.docx
+
+# --- Miscellaneous ---
+# Archives
+*.zip
+*.tar.gz
+*.rar
+*.7z
+
+# Screenshots and media
+*.png
+*.jpg
+*.jpeg
+*.gif
+*.mp4
+*.mov
+
+# --- Git ---
+# Git merge conflict markers
+*.orig
+*.rej
