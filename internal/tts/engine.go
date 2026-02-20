@@ -19,7 +19,7 @@ import (
 	"github.com/tts-engine/tts-engine/internal/pool"
 )
 
-// Engine is the main TTS inference engine (offline, Piper-based).
+// Engine is the main TTS inference engine (offline, multi-backend).
 // Models are loaded once at startup and shared across requests.
 type Engine struct {
 	cfg           config.TTSConfig
@@ -32,6 +32,17 @@ type Engine struct {
 	modelDir      string               // path to models/ directory
 	projectRoot   string               // root of the project
 	voiceProfiles *VoiceProfileManager // custom voice profile manager
+
+	// Multi-backend infrastructure (Session 1)
+	router           *LanguageRouter
+	modelManager     *ModelManager
+	modelCache       *ModelCache
+	deviceManager    *DeviceManager
+	transliterator   *Transliterator
+	paceController   *PaceController
+	preprocessor     *TextPreprocessor
+	chunkedSynth     *ChunkedSynthesizer
+	multiBackendInit bool // true once multi-backend is initialized
 }
 
 // Model represents a loaded TTS model.
@@ -807,6 +818,68 @@ func (e *Engine) SetProjectRoot(root string) {
 				"profiles", len(mgr.ListProfiles()))
 		}
 	}
+	// Initialize multi-backend infrastructure
+	e.initMultiBackend(root)
+}
+
+// initMultiBackend initializes all multi-backend components.
+func (e *Engine) initMultiBackend(root string) {
+	if e.multiBackendInit {
+		return
+	}
+
+	e.logger.Info("initializing multi-backend TTS infrastructure")
+
+	// Device detection
+	e.deviceManager = NewDeviceManager(e.logger)
+	deviceInfo := e.deviceManager.Info()
+	e.logger.Info("device detected",
+		"cpu_cores", deviceInfo.CPUCores,
+		"total_memory_mb", deviceInfo.TotalMemoryMB,
+		"gpu_available", deviceInfo.GPUAvailable)
+
+	// Pace controller
+	e.paceController = DefaultPaceController()
+
+	// Text preprocessor
+	e.preprocessor = NewTextPreprocessor()
+
+	// Transliterator
+	e.transliterator = NewTransliterator(root, e.logger)
+
+	// Model manager
+	e.modelManager = NewModelManager(root, e.logger)
+	e.modelManager.ScanInstalledModels()
+
+	// Model cache
+	rec := e.deviceManager.Recommend()
+	e.modelCache = NewModelCache(20, rec.ModelCacheMB, e.logger)
+
+	// Initialize backends
+	piperBackend := NewPiperBackend(root, e.logger)
+	indicBackend := NewIndicBackend(root, e.logger)
+	mmsBackend := NewMMSBackend(root, e.logger)
+	espeakBackend := NewESpeakBackend(root, e.logger)
+
+	backends := []TTSBackend{piperBackend, indicBackend, mmsBackend, espeakBackend}
+
+	// Language router
+	e.router = NewLanguageRouter(backends, e.logger)
+
+	// Log backend availability
+	for name, avail := range e.router.AvailableBackends() {
+		e.logger.Info("backend status", "backend", name, "available", avail)
+	}
+
+	// Chunked synthesizer
+	e.chunkedSynth = NewChunkedSynthesizer(e.router, rec.ChunkSizeChars, e.logger)
+
+	e.multiBackendInit = true
+	e.logger.Info("multi-backend TTS infrastructure ready",
+		"backends", len(backends),
+		"languages", len(AllLanguages()),
+		"recommended_workers", rec.MaxWorkers,
+		"model_cache_mb", rec.ModelCacheMB)
 }
 
 // VoiceProfiles returns the voice profile manager.
@@ -874,4 +947,111 @@ func extractLanguage(modelName string) string {
 		}
 	}
 	return "en_US"
+}
+
+// ============ Multi-backend bridge methods ============
+
+// ListLanguages returns all supported languages with metadata.
+func (e *Engine) ListLanguages() []LanguageInfo {
+	return AllLanguages()
+}
+
+// ListModels returns available models, optionally filtered.
+func (e *Engine) ListModels(language string, backend string) []ModelEntry {
+	if e.modelManager == nil {
+		return nil
+	}
+	return e.modelManager.ListModels(language, backend)
+}
+
+// GetModel returns details about a specific model.
+func (e *Engine) GetModel(modelID string) (*ModelEntry, error) {
+	if e.modelManager == nil {
+		return nil, fmt.Errorf("model manager not initialized")
+	}
+	return e.modelManager.GetModel(modelID)
+}
+
+// DownloadModel initiates a model download.
+func (e *Engine) DownloadModel(modelID string) (*DownloadStatus, error) {
+	if e.modelManager == nil {
+		return nil, fmt.Errorf("model manager not initialized")
+	}
+	return e.modelManager.DownloadModel(modelID)
+}
+
+// GetDownloadStatus returns the status of a model download.
+func (e *Engine) GetDownloadStatus(modelID string) (*DownloadStatus, error) {
+	if e.modelManager == nil {
+		return nil, fmt.Errorf("model manager not initialized")
+	}
+	return e.modelManager.GetDownloadStatus(modelID)
+}
+
+// Transliterate converts Romanized text to native script.
+func (e *Engine) Transliterate(text string, language string) (*TransliterationResult, error) {
+	if e.transliterator == nil {
+		return nil, fmt.Errorf("transliterator not initialized")
+	}
+	return e.transliterator.Transliterate(text, language)
+}
+
+// BackendStatus returns the status of all TTS backends.
+func (e *Engine) BackendStatus() map[string]bool {
+	if e.router == nil {
+		return map[string]bool{"piper": e.piperPath != ""}
+	}
+	return e.router.AvailableBackends()
+}
+
+// DeviceInfo returns detected hardware information.
+func (e *Engine) DeviceInfo() interface{} {
+	if e.deviceManager == nil {
+		return map[string]string{"status": "not initialized"}
+	}
+	return struct {
+		Device         DeviceInfo             `json:"device"`
+		Recommendation ResourceRecommendation `json:"recommendation"`
+	}{
+		Device:         e.deviceManager.Info(),
+		Recommendation: e.deviceManager.Recommend(),
+	}
+}
+
+// PacePresets returns available speed presets.
+func (e *Engine) PacePresets() []PacePreset {
+	return PacePresets()
+}
+
+// Router returns the language router (may be nil).
+func (e *Engine) Router() *LanguageRouter {
+	return e.router
+}
+
+// Preprocessor returns the text preprocessor.
+func (e *Engine) Preprocessor() *TextPreprocessor {
+	return e.preprocessor
+}
+
+// PaceController returns the pace controller.
+func (e *Engine) PaceCtrl() *PaceController {
+	return e.paceController
+}
+
+// TransliteratorInstance returns the transliterator.
+func (e *Engine) TransliteratorInstance() *Transliterator {
+	return e.transliterator
+}
+
+// ModelManagerInstance returns the model manager.
+func (e *Engine) ModelManagerInstance() *ModelManager {
+	return e.modelManager
+}
+
+// BackendForLanguage returns the primary backend name for a language.
+func (e *Engine) BackendForLanguage(language string) string {
+	if e.router == nil {
+		return "piper"
+	}
+	return e.router.BackendForLanguage(language)
 }

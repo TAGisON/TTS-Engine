@@ -10,16 +10,17 @@ import (
 
 // Config is the root configuration for TTS-Engine.
 type Config struct {
-	Server     ServerConfig     `json:"server"`
-	TTS        TTSConfig        `json:"tts"`
-	Audio      AudioConfig      `json:"audio"`
-	RTP        RTPConfig        `json:"rtp"`
-	Embeddings EmbeddingsConfig `json:"embeddings"`
-	Training   TrainingConfig   `json:"training"`
-	Security   SecurityConfig   `json:"security"`
-	Logging    LoggingConfig    `json:"logging"`
-	Metrics    MetricsConfig    `json:"metrics"`
-	Resources  ResourceConfig   `json:"resources"`
+	Server       ServerConfig       `json:"server"`
+	TTS          TTSConfig          `json:"tts"`
+	Audio        AudioConfig        `json:"audio"`
+	RTP          RTPConfig          `json:"rtp"`
+	Embeddings   EmbeddingsConfig   `json:"embeddings"`
+	Training     TrainingConfig     `json:"training"`
+	Security     SecurityConfig     `json:"security"`
+	Logging      LoggingConfig      `json:"logging"`
+	Metrics      MetricsConfig      `json:"metrics"`
+	Resources    ResourceConfig     `json:"resources"`
+	Multilingual MultilingualConfig `json:"multilingual"`
 }
 
 // TrainingConfig defines voice model training settings.
@@ -119,10 +120,14 @@ type SecurityConfig struct {
 
 // LoggingConfig defines logging settings.
 type LoggingConfig struct {
-	Level       string `json:"level"`        // "debug", "info", "warn", "error"
-	Format      string `json:"format"`       // "json", "console"
-	Output      string `json:"output"`       // "stdout", "stderr", file path
-	SanitizePII bool   `json:"sanitize_pii"` // strip PII from logs
+	Level             string `json:"level"`               // "debug", "info", "warn", "error"
+	Format            string `json:"format"`              // "json", "console"
+	Output            string `json:"output"`              // "stdout", "stderr", file path
+	SanitizePII       bool   `json:"sanitize_pii"`        // strip PII from logs
+	LogRequests       bool   `json:"log_requests"`        // log every synthesis request
+	LogTimingBreakdown bool  `json:"log_timing_breakdown"` // include phase-level timing
+	LogTextContent    bool   `json:"log_text_content"`    // include input text (disable for PII)
+	RequestLogFile    string `json:"request_log_file"`    // separate file for request logs ("" = same as Output)
 }
 
 // MetricsConfig defines metrics/observability settings.
@@ -135,10 +140,67 @@ type MetricsConfig struct {
 
 // ResourceConfig defines resource limits.
 type ResourceConfig struct {
-	MaxMemoryMB   int     `json:"max_memory_mb"`
-	MaxCPUPercent float64 `json:"max_cpu_percent"`
-	MaxGoroutines int     `json:"max_goroutines"`
-	Profile       string  `json:"profile"` // "laptop", "server", "custom"
+	MaxMemoryMB    int     `json:"max_memory_mb"`
+	MaxCPUPercent  float64 `json:"max_cpu_percent"`
+	MaxGoroutines  int     `json:"max_goroutines"`
+	Profile        string  `json:"profile"`          // "laptop", "server", "custom"
+	ModelCacheMB   int     `json:"model_cache_mb"`   // LRU model cache budget
+	MinWorkers     int     `json:"min_workers"`      // worker pool minimum
+	MaxWorkers     int     `json:"max_workers"`      // worker pool maximum
+	ChunkSizeChars int     `json:"chunk_size_chars"` // max chars per synthesis chunk
+}
+
+// MultilingualConfig defines backend-specific settings for Indian language support.
+type MultilingualConfig struct {
+	Enabled            bool              `json:"enabled"`
+	DefaultSpeed       float64           `json:"default_speed"`          // default pace (1.0 = normal)
+	AutoTransliterate  bool              `json:"auto_transliterate"`     // auto-detect Romanized input
+	RegistryPath       string            `json:"registry_path"`          // path to models/registry.json
+	AutoDownloadModels bool              `json:"auto_download_models"`   // download models on first use
+	Piper              PiperBackendConfig  `json:"piper"`
+	Indic              IndicBackendConfig  `json:"indic"`
+	MMS                MMSBackendConfig    `json:"mms"`
+	ESpeak             ESpeakBackendConfig `json:"espeak"`
+}
+
+// PiperBackendConfig defines Piper TTS backend settings.
+type PiperBackendConfig struct {
+	Enabled        bool   `json:"enabled"`
+	BinaryPath     string `json:"binary_path"`     // path to piper executable (auto-detect)
+	ModelDir       string `json:"model_dir"`       // model directory override
+	ONNXThreads    int    `json:"onnx_threads"`    // ONNX runtime threads
+	UseINT8        bool   `json:"use_int8"`        // quantized inference
+	DefaultNoiseScale float64 `json:"default_noise_scale"` // phoneme noise
+	DefaultNoiseW  float64 `json:"default_noise_w"`  // phoneme width noise
+	SentenceSilence float64 `json:"sentence_silence"` // silence between sentences (seconds)
+}
+
+// IndicBackendConfig defines AI4Bharat TTS backend settings.
+type IndicBackendConfig struct {
+	Enabled      bool   `json:"enabled"`
+	PythonPath   string `json:"python_path"`    // python binary (auto-detect)
+	ScriptPath   string `json:"script_path"`    // path to scripts/indic_tts.py
+	ModelDir     string `json:"model_dir"`      // AI4Bharat model directory
+	UseONNX      bool   `json:"use_onnx"`       // use ONNX-exported models
+	TimeoutSec   int    `json:"timeout_sec"`    // per-request timeout
+	MaxTextLen   int    `json:"max_text_len"`   // max input text length
+}
+
+// MMSBackendConfig defines Meta MMS-TTS backend settings.
+type MMSBackendConfig struct {
+	Enabled      bool   `json:"enabled"`
+	PythonPath   string `json:"python_path"`    // python binary (auto-detect)
+	ScriptPath   string `json:"script_path"`    // path to scripts/mms_tts.py
+	ModelDir     string `json:"model_dir"`      // HuggingFace cache directory
+	TimeoutSec   int    `json:"timeout_sec"`    // per-request timeout
+	MaxTextLen   int    `json:"max_text_len"`   // max input text length
+}
+
+// ESpeakBackendConfig defines eSpeak-ng fallback backend settings.
+type ESpeakBackendConfig struct {
+	Enabled    bool   `json:"enabled"`
+	BinaryPath string `json:"binary_path"` // path to espeak-ng (auto-detect)
+	BaseWPM    int    `json:"base_wpm"`    // base words-per-minute (175 default)
 }
 
 // Load reads configuration from a JSON file.
@@ -248,10 +310,13 @@ func DefaultConfig() *Config {
 			AllowInsecure: true, // dev default
 		},
 		Logging: LoggingConfig{
-			Level:       "info",
-			Format:      "json",
-			Output:      "stdout",
-			SanitizePII: true,
+			Level:              "info",
+			Format:             "json",
+			Output:             "stdout",
+			SanitizePII:        true,
+			LogRequests:        true,
+			LogTimingBreakdown: true,
+			LogTextContent:     false,
 		},
 		Metrics: MetricsConfig{
 			Enabled: true,
@@ -259,10 +324,46 @@ func DefaultConfig() *Config {
 			Path:    "/metrics",
 		},
 		Resources: ResourceConfig{
-			MaxMemoryMB:   2048,
-			MaxCPUPercent: 80.0,
-			MaxGoroutines: 1000,
-			Profile:       "laptop",
+			MaxMemoryMB:    2048,
+			MaxCPUPercent:  80.0,
+			MaxGoroutines:  1000,
+			Profile:        "laptop",
+			ModelCacheMB:   512,
+			MinWorkers:     2,
+			MaxWorkers:     8,
+			ChunkSizeChars: 500,
+		},
+		Multilingual: MultilingualConfig{
+			Enabled:            true,
+			DefaultSpeed:       1.0,
+			AutoTransliterate:  true,
+			RegistryPath:       "./models/registry.json",
+			AutoDownloadModels: false,
+			Piper: PiperBackendConfig{
+				Enabled:           true,
+				ONNXThreads:       4,
+				UseINT8:           true,
+				DefaultNoiseScale: 0.667,
+				DefaultNoiseW:     0.8,
+				SentenceSilence:   0.3,
+			},
+			Indic: IndicBackendConfig{
+				Enabled:    true,
+				ScriptPath: "./scripts/indic_tts.py",
+				UseONNX:    true,
+				TimeoutSec: 30,
+				MaxTextLen: 5000,
+			},
+			MMS: MMSBackendConfig{
+				Enabled:    true,
+				ScriptPath: "./scripts/mms_tts.py",
+				TimeoutSec: 30,
+				MaxTextLen: 5000,
+			},
+			ESpeak: ESpeakBackendConfig{
+				Enabled: true,
+				BaseWPM: 175,
+			},
 		},
 	}
 }

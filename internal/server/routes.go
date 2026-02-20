@@ -21,6 +21,29 @@ func (s *Server) registerHTTPRoutes(mux *http.ServeMux) {
 	// Emotion presets
 	mux.HandleFunc("/v1/emotions", s.authMiddleware(s.handleEmotions))
 
+	// === New multilingual endpoints ===
+
+	// Languages — list all 17 supported languages
+	mux.HandleFunc("/v1/languages", s.authMiddleware(s.handleListLanguages))
+
+	// Transliteration — Romanized → native script
+	mux.HandleFunc("/v1/transliterate", s.authMiddleware(s.handleTransliterate))
+
+	// Model management
+	mux.HandleFunc("/v1/models", s.authMiddleware(s.handleListModels))
+	mux.HandleFunc("/v1/models/", s.authMiddleware(s.handleGetModel)) // catches /v1/models/{id}, /download, /status
+
+	// Backend status
+	mux.HandleFunc("/v1/backends", s.authMiddleware(s.handleBackendStatus))
+
+	// Device info
+	mux.HandleFunc("/v1/device", s.authMiddleware(s.handleDeviceInfo))
+
+	// Pace presets
+	mux.HandleFunc("/v1/pace/presets", s.authMiddleware(s.handlePacePresets))
+
+	// === Existing custom voice & training routes ===
+
 	// Custom voice profiles
 	mux.HandleFunc("/v1/voices/custom", s.authMiddleware(s.handleCustomVoices))
 	mux.HandleFunc("/v1/voices/custom/upload", s.authMiddleware(s.handleCustomVoiceUpload))

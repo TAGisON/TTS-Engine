@@ -20,9 +20,68 @@
     "sample_rate": 22050,
     "seed": 42
   },
+  "multilingual": {
+    "enabled": true,
+    "default_language": "hi_IN",
+    "auto_backend_selection": true,
+    "transliteration": {
+      "enabled": true,
+      "romanized_to_native": true,
+      "script_detection": true
+    },
+    "piper": {
+      "enabled": true,
+      "model_dir": "./models/voices",
+      "languages": ["en_US", "en_GB", "en_IN", "hi_IN", "te_IN", "ml_IN", "ne_NP"],
+      "default_voices": {
+        "en_US": "en_US-lessac-medium",
+        "en_GB": "en_GB-alba-medium",
+        "en_IN": "en_IN-english-medium",
+        "hi_IN": "hi_IN-pratham-medium",
+        "te_IN": "te_IN-telugu-medium",
+        "ml_IN": "ml_IN-malayalam-medium",
+        "ne_NP": "ne_NP-nepali-medium"
+      }
+    },
+    "indic": {
+      "enabled": true,
+      "python_script": "./scripts/tts_synthesize.py",
+      "model_dir": "./models/indic",
+      "languages": ["mr_IN", "bn_IN", "gu_IN", "ta_IN", "kn_IN", "as_IN", "or_IN"],
+      "model_type": "fastpitch_hifigan",
+      "sample_rate": 22050,
+      "timeout_seconds": 30
+    },
+    "mms": {
+      "enabled": true,
+      "python_script": "./scripts/tts_mms_synthesize.py",
+      "languages": ["pa_IN", "ur_PK", "sa_IN"],
+      "model_type": "vits",
+      "sample_rate": 16000,
+      "timeout_seconds": 30
+    },
+    "espeak": {
+      "enabled": true,
+      "path": "espeak-ng",
+      "languages": ["en_US", "en_GB", "en_IN", "hi_IN", "te_IN", "ml_IN", "ne_NP", "mr_IN", "bn_IN", "gu_IN", "ta_IN", "kn_IN", "as_IN", "or_IN", "pa_IN", "ur_PK", "sa_IN"],
+      "fallback_only": true
+    },
+    "pace": {
+      "default": 1.0,
+      "min": 0.25,
+      "max": 4.0,
+      "presets": {
+        "slow": 0.75,
+        "normal": 1.0,
+        "moderate": 1.25,
+        "fast": 1.5,
+        "double": 2.0
+      }
+    }
+  },
   "audio": {
-    "output_sample_rates": [8000, 16000, 24000, 48000],
-    "default_sample_rate": 24000,
+    "output_sample_rates": [8000, 16000, 22050, 24000, 48000],
+    "default_sample_rate": 22050,
     "buffer_size_frames": 4096,
     "ring_buffer_slots": 256,
     "resampler_quality": "hq",
@@ -47,6 +106,30 @@
     "min_snr": 20.0,
     "required_sr": 16000
   },
+  "training": {
+    "enabled": true,
+    "backends": ["piper", "coqui"],
+    "default_backend": "auto",
+    "data_dir": "./data/training_datasets",
+    "checkpoint_dir": "./data/checkpoints",
+    "job_dir": "./data/training_jobs",
+    "max_concurrent_jobs": 1,
+    "default_epochs": 500,
+    "default_quality_target": 90,
+    "default_max_hours": 12,
+    "quantize_int8": false,
+    "auto_base_model": true,
+    "piper_training": {
+      "script": "./scripts/training/piper_train.py",
+      "batch_size": 16,
+      "learning_rate": 0.0001
+    },
+    "coqui_training": {
+      "script": "./scripts/training/coqui_train.py",
+      "batch_size": 8,
+      "learning_rate": 0.00005
+    }
+  },
   "security": {
     "jwt_enabled": false,
     "jwt_secret": "",
@@ -59,7 +142,13 @@
     "level": "info",
     "format": "json",
     "output": "stdout",
-    "sanitize_pii": true
+    "sanitize_pii": true,
+    "request_logging": {
+      "enabled": true,
+      "log_body": false,
+      "log_headers": true,
+      "slow_request_threshold_ms": 5000
+    }
   },
   "metrics": {
     "enabled": true,
@@ -67,9 +156,15 @@
     "path": "/metrics"
   },
   "resources": {
-    "max_memory_mb": 2048,
+    "max_memory_mb": 4096,
     "max_cpu_percent": 80.0,
     "max_goroutines": 1000,
-    "profile": "laptop"
+    "profile": "laptop",
+    "model_cache": {
+      "enabled": true,
+      "max_models": 10,
+      "eviction_policy": "lru",
+      "preload": ["en_US-lessac-medium", "hi_IN-pratham-medium"]
+    }
   }
 }

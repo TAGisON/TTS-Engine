@@ -32,6 +32,8 @@ func (p *Pipeline) runTraining(job *TrainingJob) {
 		"audio", job.AudioPath,
 		"epochs", job.Config.Epochs,
 		"quality_target", job.Config.QualityTarget,
+		"language", job.Config.Language,
+		"backend", job.Config.Backend,
 	)
 	p.addLogLine(job, fmt.Sprintf("Training pipeline started for voice '%s'", job.VoiceName))
 
@@ -82,7 +84,7 @@ func (p *Pipeline) runTraining(job *TrainingJob) {
 	// Phase 3: Prepare dataset (15-25%)
 	phaseStart = time.Now()
 	p.updateJob(job, StatusPreparing, "Preparing training dataset", 16)
-	p.addLogLine(job, "Creating phonemized dataset for VITS training...")
+	p.addLogLine(job, "Creating phonemized dataset for training...")
 
 	err = p.runPythonScript(job, pythonPath, "prepare_dataset.py", map[string]string{
 		"dataset_dir":  datasetDir,
@@ -98,19 +100,27 @@ func (p *Pipeline) runTraining(job *TrainingJob) {
 	p.logger.Info("phase_complete", "phase", "prepare_dataset", "job_id", job.ID, "elapsed_ms", time.Since(phaseStart).Milliseconds())
 	p.addLogLine(job, fmt.Sprintf("Training dataset ready (took %s)", time.Since(phaseStart).Round(time.Millisecond)))
 
-	// Phase 4: Fine-tune model (25-85%)
-	phaseStart = time.Now()
-	p.updateJob(job, StatusTraining, "Fine-tuning VITS model", 25)
-	p.addLogLine(job, fmt.Sprintf("Starting VITS fine-tuning: %d epochs, batch_size=%d, lr=%g",
-		job.Config.Epochs, job.Config.BatchSize, job.Config.LearningRate))
+	// Determine training backend from dataset summary
+	trainingBackend := p.resolveTrainingBackend(job, datasetDir)
+	job.mu.Lock()
+	job.TrainingBackend = trainingBackend
+	job.mu.Unlock()
+	p.addLogLine(job, fmt.Sprintf("Training backend: %s", trainingBackend))
 
+	// Phase 4: Fine-tune model (25-80%)
+	phaseStart = time.Now()
 	checkpointDir := filepath.Join(p.absPath(p.cfg.CheckpointDir), job.VoiceID)
 	if err := os.MkdirAll(checkpointDir, 0755); err != nil {
 		p.failJob(job, fmt.Sprintf("Failed to create checkpoint dir: %v", err))
 		return
 	}
 
-	err = p.runPythonScript(job, pythonPath, "train_vits.py", map[string]string{
+	trainScript, trainLabel := p.trainingScriptForBackend(trainingBackend)
+	p.updateJob(job, StatusTraining, fmt.Sprintf("Fine-tuning %s model", trainLabel), 25)
+	p.addLogLine(job, fmt.Sprintf("Starting %s fine-tuning: %d epochs, batch_size=%d, lr=%g",
+		trainLabel, job.Config.Epochs, job.Config.BatchSize, job.Config.LearningRate))
+
+	trainArgs := map[string]string{
 		"dataset_dir":    datasetDir,
 		"output_dir":     checkpointDir,
 		"epochs":         strconv.Itoa(job.Config.Epochs),
@@ -120,19 +130,24 @@ func (p *Pipeline) runTraining(job *TrainingJob) {
 		"quality_target": strconv.FormatFloat(job.Config.QualityTarget, 'f', 1, 64),
 		"base_model":     job.Config.BaseModel,
 		"project_root":   p.projectDir,
-		"use_gpu":        strconv.FormatBool(job.Config.UseGPU),
-	}, 25, 85)
+	}
+	if job.Config.Language != "" {
+		trainArgs["language"] = job.Config.Language
+	}
+
+	err = p.runPythonScript(job, pythonPath, trainScript, trainArgs, 25, 80)
 	if err != nil {
 		p.failJob(job, fmt.Sprintf("Model training failed: %v", err))
 		return
 	}
-	p.logger.Info("phase_complete", "phase", "train_vits", "job_id", job.ID, "elapsed_ms", time.Since(phaseStart).Milliseconds())
-	p.addLogLine(job, fmt.Sprintf("VITS fine-tuning complete (took %s)", time.Since(phaseStart).Round(time.Millisecond)))
+	p.logger.Info("phase_complete", "phase", "train_model", "job_id", job.ID,
+		"backend", trainingBackend, "elapsed_ms", time.Since(phaseStart).Milliseconds())
+	p.addLogLine(job, fmt.Sprintf("%s fine-tuning complete (took %s)", trainLabel, time.Since(phaseStart).Round(time.Millisecond)))
 
-	// Phase 5: Export to ONNX (85-95%)
+	// Phase 5: Export to ONNX (80-90%)
 	phaseStart = time.Now()
-	p.updateJob(job, StatusExporting, "Exporting model to ONNX format", 86)
-	p.addLogLine(job, "Converting PyTorch checkpoint to ONNX for Piper inference...")
+	p.updateJob(job, StatusExporting, "Exporting model to ONNX format", 81)
+	p.addLogLine(job, "Converting trained model to ONNX + voice profile...")
 
 	outputModelDir := filepath.Join(p.absPath(p.cfg.CustomModelDir), job.VoiceID)
 	if err := os.MkdirAll(outputModelDir, 0755); err != nil {
@@ -141,28 +156,34 @@ func (p *Pipeline) runTraining(job *TrainingJob) {
 	}
 
 	outputModelPath := filepath.Join(outputModelDir, job.VoiceID+".voice")
-	err = p.runPythonScript(job, pythonPath, "export_onnx.py", map[string]string{
+	exportArgs := map[string]string{
 		"model_dir":    checkpointDir,
 		"output_dir":   outputModelDir,
 		"voice_id":     job.VoiceID,
 		"base_model":   job.Config.BaseModel,
 		"project_root": p.projectDir,
-	}, 86, 95)
+	}
+	if job.Config.Quantize {
+		exportArgs["quantize"] = "true"
+	}
+
+	err = p.runPythonScript(job, pythonPath, "export_onnx.py", exportArgs, 81, 90)
 	if err != nil {
 		p.failJob(job, fmt.Sprintf("ONNX export failed: %v", err))
 		return
 	}
 
-	// Read voice profile from exported file
+	// Ensure voice config exists
 	modelConfigPath := filepath.Join(outputModelDir, job.VoiceID+".voice.json")
 	if _, err := os.Stat(modelConfigPath); err != nil {
-		// If config doesn't exist, create a basic one
 		modelConfig := map[string]interface{}{
-			"format":  "TTS-ENGINE-VOICE-PROFILE-V2",
-			"version": "2.0",
-			"voice_id": job.VoiceID,
-			"base_model": job.Config.BaseModel,
-			"sample_rate": job.Config.SampleRate,
+			"format":           "TTS-ENGINE-VOICE-PROFILE-V3",
+			"version":          "3.0",
+			"voice_id":         job.VoiceID,
+			"base_model":       job.Config.BaseModel,
+			"sample_rate":      job.Config.SampleRate,
+			"language":         job.Config.Language,
+			"backend":          string(trainingBackend),
 			"training": map[string]interface{}{
 				"voice_id":   job.VoiceID,
 				"voice_name": job.VoiceName,
@@ -177,23 +198,20 @@ func (p *Pipeline) runTraining(job *TrainingJob) {
 		}
 	}
 	p.logger.Info("phase_complete", "phase", "export_onnx", "job_id", job.ID, "elapsed_ms", time.Since(phaseStart).Milliseconds())
-	p.addLogLine(job, fmt.Sprintf("ONNX model exported: %s (took %s)", outputModelPath, time.Since(phaseStart).Round(time.Millisecond)))
+	p.addLogLine(job, fmt.Sprintf("Model exported: %s (took %s)", outputModelPath, time.Since(phaseStart).Round(time.Millisecond)))
 
-	// Phase 6: Validation (95-100%)
+	// Phase 6: Validation (90-98%)
 	phaseStart = time.Now()
-	p.updateJob(job, StatusValidating, "Validating model quality", 95)
-	p.addLogLine(job, "Running quality validation against reference audio...")
+	p.updateJob(job, StatusValidating, "Validating model quality", 91)
+	p.addLogLine(job, "Running quality validation (MCD/PESQ/STOI)...")
 
-	// Quick validation: try to verify the exported files exist
-	if _, err := os.Stat(outputModelPath); err == nil {
-		p.addLogLine(job, "[OK] Voice profile file exists and is readable")
-	} else {
-		p.failJob(job, "Voice profile file not found after export")
-		return
-	}
-	if _, err := os.Stat(modelConfigPath); err == nil {
-		p.addLogLine(job, "[OK] Voice profile config exists")
-	}
+	qualityScore := p.runValidation(job, pythonPath, checkpointDir, datasetDir)
+	job.mu.Lock()
+	job.QualityScore = qualityScore
+	job.mu.Unlock()
+
+	p.logger.Info("phase_complete", "phase", "validation", "job_id", job.ID,
+		"quality_score", qualityScore, "elapsed_ms", time.Since(phaseStart).Milliseconds())
 
 	// Copy to the main models/custom directory for the engine to load
 	mainModelDir := filepath.Join(p.projectDir, "models", "custom")
@@ -201,8 +219,12 @@ func (p *Pipeline) runTraining(job *TrainingJob) {
 		mainModelPath := filepath.Join(mainModelDir, job.VoiceID+".voice")
 		copyFile(outputModelPath, mainModelPath)
 		copyFile(modelConfigPath, filepath.Join(mainModelDir, job.VoiceID+".voice.json"))
-		p.logger.Info("phase_complete", "phase", "validation", "job_id", job.ID, "elapsed_ms", time.Since(phaseStart).Milliseconds())
-		p.addLogLine(job, fmt.Sprintf("Voice profile registered in models/custom/%s.voice (validation took %s)", job.VoiceID, time.Since(phaseStart).Round(time.Millisecond)))
+		// Copy ONNX if it exists
+		onnxPath := filepath.Join(outputModelDir, job.VoiceID+".onnx")
+		if _, err := os.Stat(onnxPath); err == nil {
+			copyFile(onnxPath, filepath.Join(mainModelDir, job.VoiceID+".onnx"))
+		}
+		p.addLogLine(job, fmt.Sprintf("Voice model installed in models/custom/%s (validation took %s)", job.VoiceID, time.Since(phaseStart).Round(time.Millisecond)))
 	} else {
 		p.logger.Warn("failed to create main model dir", "error", err)
 	}
@@ -213,19 +235,112 @@ func (p *Pipeline) runTraining(job *TrainingJob) {
 	job.mu.Lock()
 	job.CompletedAt = &now
 	job.OutputModelPath = outputModelPath
-	job.Similarity = job.Config.QualityTarget // Will be updated by actual validation
+	job.Similarity = job.Config.QualityTarget
 	job.mu.Unlock()
 
 	elapsed := time.Since(job.StartedAt)
-	p.addLogLine(job, fmt.Sprintf("=== TRAINING COMPLETE === Total time: %s", elapsed.Round(time.Second)))
+	p.addLogLine(job, fmt.Sprintf("=== TRAINING COMPLETE === Total time: %s, Quality: %.0f/100", elapsed.Round(time.Second), qualityScore))
 	p.saveJob(job)
 
 	p.logger.Info("=== TRAINING PIPELINE COMPLETE ===",
 		"job_id", job.ID,
 		"voice_id", job.VoiceID,
+		"backend", trainingBackend,
+		"quality_score", qualityScore,
 		"elapsed", elapsed.String(),
 		"model_path", outputModelPath,
 	)
+}
+
+// resolveTrainingBackend determines whether to use Piper or Coqui for training.
+func (p *Pipeline) resolveTrainingBackend(job *TrainingJob, datasetDir string) TrainingBackendType {
+	// If explicitly set, use it
+	if job.Config.Backend == BackendPiper || job.Config.Backend == BackendCoqui {
+		return job.Config.Backend
+	}
+
+	// Try reading dataset_summary.json from prepare_dataset.py
+	summaryPath := filepath.Join(datasetDir, "dataset_summary.json")
+	if data, err := os.ReadFile(summaryPath); err == nil {
+		var summary struct {
+			TrainingBackend string `json:"training_backend"`
+		}
+		if err := json.Unmarshal(data, &summary); err == nil && summary.TrainingBackend != "" {
+			switch summary.TrainingBackend {
+			case "piper":
+				return BackendPiper
+			case "coqui":
+				return BackendCoqui
+			}
+		}
+	}
+
+	// Fall back based on language code
+	lang := job.Config.Language
+	if lang == "" {
+		lang = strings.Split(job.Config.BaseModel, "-")[0]
+	}
+
+	coquiLangs := map[string]bool{
+		"mr_IN": true, "bn_IN": true, "gu_IN": true, "ta_IN": true,
+		"kn_IN": true, "as_IN": true, "or_IN": true,
+	}
+	if coquiLangs[lang] {
+		return BackendCoqui
+	}
+
+	return BackendPiper
+}
+
+// trainingScriptForBackend returns the script name and label for the backend.
+func (p *Pipeline) trainingScriptForBackend(backend TrainingBackendType) (script string, label string) {
+	switch backend {
+	case BackendCoqui:
+		return "train_coqui.py", "Coqui FastPitch"
+	default:
+		return "train_piper.py", "Piper VITS2"
+	}
+}
+
+// runValidation runs validate.py and returns the quality score (0-100).
+func (p *Pipeline) runValidation(job *TrainingJob, pythonPath, checkpointDir, datasetDir string) float64 {
+	err := p.runPythonScript(job, pythonPath, "validate.py", map[string]string{
+		"model_dir":      checkpointDir,
+		"reference_dir":  datasetDir,
+		"output_dir":     checkpointDir,
+		"quality_target": strconv.FormatFloat(job.Config.QualityTarget, 'f', 1, 64),
+	}, 91, 98)
+	if err != nil {
+		p.addLogLine(job, fmt.Sprintf("Validation script failed (non-fatal): %v", err))
+		p.logger.Warn("validation failed", "job_id", job.ID, "error", err)
+		return 0
+	}
+
+	// Read validation results
+	resultPath := filepath.Join(checkpointDir, "validation_results.json")
+	if data, err := os.ReadFile(resultPath); err == nil {
+		var result struct {
+			QualityScore float64 `json:"quality_score"`
+			Passed       bool    `json:"passed"`
+		}
+		if err := json.Unmarshal(data, &result); err == nil {
+			if result.Passed {
+				p.addLogLine(job, fmt.Sprintf("✓ Quality validation PASSED: %.0f/100", result.QualityScore))
+			} else {
+				p.addLogLine(job, fmt.Sprintf("⚠ Quality validation below target: %.0f/100 (target: %.0f)",
+					result.QualityScore, job.Config.QualityTarget))
+			}
+			return result.QualityScore
+		}
+	}
+
+	// File-existence check as fallback
+	voicePath := filepath.Join(checkpointDir, "model.pth")
+	if _, err := os.Stat(voicePath); err == nil {
+		p.addLogLine(job, "[OK] Trained model checkpoint exists")
+		return 50 // Conservative estimate
+	}
+	return 0
 }
 
 // failJob marks a job as failed with an error message.

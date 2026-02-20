@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>TTS Engine — Offline Piper Testing Platform</title>
+<title>TTS Engine v2 — Indian Multilingual TTS Platform</title>
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
 :root{--bg:#0a0e1a;--card:#111827;--border:#1e293b;--accent:#6366f1;--accent2:#8b5cf6;
@@ -108,7 +108,7 @@ select:focus,input:focus{outline:none;border-color:var(--accent)}
 <body>
 
 <div class="header">
-  <h1>🔊 TTS Engine — Offline Piper</h1>
+  <h1>🔊 TTS Engine v2 — Indian Multilingual</h1>
   <div class="badge"><span class="dot"></span><span id="serverStatus">Connecting...</span></div>
 </div>
 
@@ -116,6 +116,7 @@ select:focus,input:focus{outline:none;border-color:var(--accent)}
   <button class="tab active" onclick="switchTab('realtime')">🎙️ Real-time</button>
   <button class="tab" onclick="switchTab('voices')">🎭 Custom Voices</button>
   <button class="tab" onclick="switchTab('training')">🧠 Voice Training</button>
+  <button class="tab" onclick="switchTab('models')">📦 Models</button>
   <button class="tab" onclick="switchTab('api')">📡 API Test</button>
   <button class="tab" onclick="switchTab('streaming')">🔄 WebSocket Stream</button>
   <button class="tab" onclick="switchTab('languages')">🌏 All Languages</button>
@@ -139,31 +140,73 @@ select:focus,input:focus{outline:none;border-color:var(--accent)}
         <div class="form-group">
           <label>Language</label>
           <select id="rtLang">
-            <option value="hi">🇮🇳 Hindi</option>
-            <option value="en" selected>🇺🇸 English</option>
+            <optgroup label="English">
+            <option value="en" selected>🇺🇸 English (US)</option>
+            <option value="en-GB">🇬🇧 English (UK)</option>
             <option value="en-IN">🇮🇳 English (Indian)</option>
-            <option value="bn">🇮🇳 Bengali</option>
-            <option value="ta">🇮🇳 Tamil</option>
+            </optgroup>
+            <optgroup label="Piper Backend (7 langs)">
+            <option value="hi">🇮🇳 Hindi</option>
             <option value="te">🇮🇳 Telugu</option>
-            <option value="kn">🇮🇳 Kannada</option>
+            <option value="ml">🇮🇳 Malayalam</option>
+            <option value="ne">🇳🇵 Nepali</option>
+            </optgroup>
+            <optgroup label="AI4Bharat Backend (7 langs)">
             <option value="mr">🇮🇳 Marathi</option>
+            <option value="bn">🇮🇳 Bengali</option>
             <option value="gu">🇮🇳 Gujarati</option>
-            <option value="pa">🇮🇳 Panjabi</option>
+            <option value="ta">🇮🇳 Tamil</option>
+            <option value="kn">🇮🇳 Kannada</option>
+            <option value="as">🇮🇳 Assamese</option>
+            <option value="or">🇮🇳 Odia</option>
+            </optgroup>
+            <optgroup label="MMS-TTS Backend (3 langs)">
+            <option value="pa">🇮🇳 Punjabi</option>
+            <option value="ur">🇵🇰 Urdu</option>
+            <option value="sa">🇮🇳 Sanskrit</option>
+            </optgroup>
           </select>
         </div>
         <div class="form-group">
           <label>Voice</label>
           <select id="rtVoice">
             <option value="">Auto (by language)</option>
-            <optgroup label="Preset Voices">
-            <option value="en_US-lessac-medium">Lessac (EN Female)</option>
-            <option value="en_US-ryan-medium">Ryan (EN Male)</option>
-            <option value="hi_IN-pratham-medium">Pratham (HI Male)</option>
-            <option value="hi_IN-priyamvada-medium">Priyamvada (HI Female)</option>
-            <option value="hi_IN-rohan-medium">Rohan (HI Male Alt)</option>
-            <option value="te_IN-maya-medium">Maya (TE Female)</option>
-            <option value="te_IN-venkatesh-medium">Venkatesh (TE Male)</option>
-            <option value="ne_NP-google-medium">Nepali Google (NE/MR/GU)</option>
+            <optgroup label="English (Piper)">
+            <option value="en_US-lessac-medium">Lessac (EN-US F)</option>
+            <option value="en_US-ryan-medium">Ryan (EN-US M)</option>
+            <option value="en_GB-alba-medium">Alba (EN-GB F)</option>
+            <option value="en_GB-alan-medium">Alan (EN-GB M)</option>
+            </optgroup>
+            <optgroup label="Hindi (Piper)">
+            <option value="hi_IN-pratham-medium">Pratham (HI M)</option>
+            <option value="hi_IN-priyamvada-medium">Priyamvada (HI F)</option>
+            <option value="hi_IN-rohan-medium">Rohan (HI M Alt)</option>
+            </optgroup>
+            <optgroup label="Telugu (Piper)">
+            <option value="te_IN-maya-medium">Maya (TE F)</option>
+            <option value="te_IN-venkatesh-medium">Venkatesh (TE M)</option>
+            </optgroup>
+            <optgroup label="Malayalam (Piper)">
+            <option value="ml_IN-arjun-medium">Arjun (ML M)</option>
+            <option value="ml_IN-meera-medium">Meera (ML F)</option>
+            </optgroup>
+            <optgroup label="Nepali (Piper)">
+            <option value="ne_NP-google-medium">Google (NE)</option>
+            </optgroup>
+            <optgroup label="AI4Bharat">
+            <option value="ai4b-mr-male">Marathi Male</option>
+            <option value="ai4b-mr-female">Marathi Female</option>
+            <option value="ai4b-bn-male">Bengali Male</option>
+            <option value="ai4b-bn-female">Bengali Female</option>
+            <option value="ai4b-ta-male">Tamil Male</option>
+            <option value="ai4b-ta-female">Tamil Female</option>
+            <option value="ai4b-gu-male">Gujarati Male</option>
+            <option value="ai4b-kn-male">Kannada Male</option>
+            </optgroup>
+            <optgroup label="MMS-TTS">
+            <option value="mms-pa-male">Punjabi</option>
+            <option value="mms-ur-male">Urdu</option>
+            <option value="mms-sa-male">Sanskrit</option>
             </optgroup>
             <optgroup id="rtCustomVoiceGroup" label="Custom Voices">
             </optgroup>
@@ -185,6 +228,33 @@ select:focus,input:focus{outline:none;border-color:var(--accent)}
           </select>
         </div>
       </div>
+      <div class="form-row" style="margin-top:12px">
+        <div class="form-group" style="flex:2">
+          <label>Speed / Pace</label>
+          <div style="display:flex;align-items:center;gap:10px">
+            <input type="range" id="rtPace" min="0.25" max="4.0" step="0.25" value="1.0" style="flex:1;accent-color:var(--accent)" oninput="document.getElementById('rtPaceVal').textContent=this.value+'x'">
+            <span id="rtPaceVal" style="font-size:0.8rem;color:var(--accent);font-weight:700;min-width:36px">1.0x</span>
+          </div>
+          <div class="chips" style="margin-top:4px">
+            <span class="chip" onclick="setPace(0.5)">Slow</span>
+            <span class="chip active" onclick="setPace(1.0)">Normal</span>
+            <span class="chip" onclick="setPace(1.25)">Moderate</span>
+            <span class="chip" onclick="setPace(1.5)">Fast</span>
+            <span class="chip" onclick="setPace(2.0)">2x</span>
+          </div>
+        </div>
+        <div class="form-group">
+          <label>&nbsp;</label>
+          <div class="toggle" style="margin-top:6px">
+            <input type="checkbox" id="rtTranslit" checked>
+            <label for="rtTranslit">Auto-transliterate Romanized</label>
+          </div>
+          <div class="toggle" style="margin-top:6px">
+            <input type="checkbox" id="rtAutoBackend" checked>
+            <label for="rtAutoBackend">Auto-select backend</label>
+          </div>
+        </div>
+      </div>
       <div style="margin-top:14px;display:flex;gap:10px">
         <button class="btn btn-primary" id="rtSpeak" onclick="speakRealtime()">🔊 Speak</button>
         <button class="btn btn-primary" id="rtSpeakWS" onclick="speakRealtimeWS()" style="background:linear-gradient(135deg,#3b82f6,#6366f1)">🔄 Stream (WS)</button>
@@ -201,7 +271,13 @@ select:focus,input:focus{outline:none;border-color:var(--accent)}
         <span class="chip" onclick="setTestPhrase('kn','ನಮಸ್ಕಾರ, ನಾನು ಕನ್ನಡದಲ್ಲಿ ಮಾತನಾಡುತ್ತಿದ್ದೇನೆ.')">Kannada</span>
         <span class="chip" onclick="setTestPhrase('mr','नमस्कार, मी मराठीत बोलत आहे.')">Marathi</span>
         <span class="chip" onclick="setTestPhrase('gu','નમસ્તે, હું ગુજરાતીમાં વાત કરું છું.')">Gujarati</span>
-        <span class="chip" onclick="setTestPhrase('pa','ਸਤ ਸ੍ਰੀ ਅਕਾਲ, ਮੈਂ ਪੰਜਾਬੀ ਵਿੱਚ ਬੋਲ ਰਿਹਾ ਹਾਂ।')">Panjabi</span>
+        <span class="chip" onclick="setTestPhrase('pa','ਸਤ ਸ੍ਰੀ ਅਕਾਲ, ਮੈਂ ਪੰਜਾਬੀ ਵਿੱਚ ਬੋਲ ਰਿਹਾ ਹਾਂ।')">Punjabi</span>
+        <span class="chip" onclick="setTestPhrase('ml','നമസ്കാരം, ഞാൻ മലയാളത്തിൽ സംസാരിക്കുന്നു.')">Malayalam</span>
+        <span class="chip" onclick="setTestPhrase('as','নমস্কাৰ, মই অসমীয়াত কথা কৈ আছো.')">Assamese</span>
+        <span class="chip" onclick="setTestPhrase('or','ନମସ୍କାର, ମୁଁ ଓଡ଼ିଆରେ କଥା କହୁଛି.')">Odia</span>
+        <span class="chip" onclick="setTestPhrase('ur','السلام علیکم، میں اردو میں بول رہا ہوں۔')">Urdu</span>
+        <span class="chip" onclick="setTestPhrase('sa','नमस्ते, अहं संस्कृतभाषायां वदामि।')">Sanskrit</span>
+        <span class="chip" onclick="setTestPhrase('ne','नमस्ते, म नेपालीमा बोल्दैछु।')">Nepali</span>
         <span class="chip" onclick="setTestPhrase('hi','kya bhai kya haal chaal, aaj bahut maza aa raha hai')">Hinglish (Romanized)</span>
       </div>
     </div>
@@ -219,7 +295,8 @@ select:focus,input:focus{outline:none;border-color:var(--accent)}
         <div class="meta-item"><div class="label">Sample Rate</div><div class="val" id="metaSR">—</div></div>
         <div class="meta-item"><div class="label">Samples</div><div class="val" id="metaSamples">—</div></div>
         <div class="meta-item"><div class="label">Duration</div><div class="val" id="metaDuration">—</div></div>
-        <div class="meta-item"><div class="label">Backend</div><div class="val">Piper</div></div>
+        <div class="meta-item"><div class="label">Backend</div><div class="val" id="metaBackend">—</div></div>
+        <div class="meta-item"><div class="label">Speed</div><div class="val" id="metaSpeed">—</div></div>
       </div>
 
       <!-- Real-time streaming output for WS mode -->
@@ -418,12 +495,53 @@ select:focus,input:focus{outline:none;border-color:var(--accent)}
         <div class="form-group"><label>Quality Target %</label><input type="number" id="trQuality" value="90" min="50" max="99"></div>
         <div class="form-group"><label>Max Hours</label><input type="number" id="trMaxHours" value="12" min="1" max="48"></div>
         <div class="form-group">
+          <label>Language</label>
+          <select id="trLanguage">
+            <option value="">Auto-detect</option>
+            <option value="en_US">English (US)</option>
+            <option value="en_GB">English (UK)</option>
+            <option value="en_IN">English (IN)</option>
+            <option value="hi_IN">Hindi</option>
+            <option value="te_IN">Telugu</option>
+            <option value="ml_IN">Malayalam</option>
+            <option value="ne_NP">Nepali</option>
+            <option value="mr_IN">Marathi</option>
+            <option value="bn_IN">Bengali</option>
+            <option value="gu_IN">Gujarati</option>
+            <option value="ta_IN">Tamil</option>
+            <option value="kn_IN">Kannada</option>
+            <option value="as_IN">Assamese</option>
+            <option value="or_IN">Odia</option>
+            <option value="pa_IN">Punjabi</option>
+            <option value="ur_PK">Urdu</option>
+            <option value="sa_IN">Sanskrit</option>
+          </select>
+        </div>
+      </div>
+      <div class="form-row">
+        <div class="form-group">
+          <label>Training Backend</label>
+          <select id="trBackend">
+            <option value="auto">Auto (by language)</option>
+            <option value="piper">Piper VITS2</option>
+            <option value="coqui">Coqui FastPitch</option>
+          </select>
+        </div>
+        <div class="form-group">
           <label>Base Model</label>
           <select id="trBaseModel">
+            <option value="auto">Auto-select</option>
             <option value="en_US-lessac-medium">Lessac (EN)</option>
             <option value="en_US-ryan-medium">Ryan (EN)</option>
             <option value="hi_IN-pratham-medium">Pratham (HI)</option>
           </select>
+        </div>
+        <div class="form-group">
+          <label>&nbsp;</label>
+          <div class="toggle" style="margin-top:4px">
+            <input type="checkbox" id="trQuantize">
+            <label for="trQuantize">INT8 Quantize output</label>
+          </div>
         </div>
       </div>
       <div style="margin-top:14px;display:flex;gap:10px">
@@ -447,6 +565,8 @@ select:focus,input:focus{outline:none;border-color:var(--accent)}
           <div class="meta-item"><div class="label">Loss</div><div class="val" id="trLoss">—</div></div>
           <div class="meta-item"><div class="label">Val Loss</div><div class="val" id="trValLoss">—</div></div>
           <div class="meta-item"><div class="label">Similarity</div><div class="val" id="trSimilarity">—</div></div>
+          <div class="meta-item"><div class="label">Quality</div><div class="val" id="trQualityScore">—</div></div>
+          <div class="meta-item"><div class="label">Backend</div><div class="val" id="trBackendType">—</div></div>
           <div class="meta-item"><div class="label">ETA</div><div class="val" id="trETA">—</div></div>
           <div class="meta-item"><div class="label">Job ID</div><div class="val" id="trJobID" style="font-size:0.65rem">—</div></div>
         </div>
@@ -465,6 +585,59 @@ select:focus,input:focus{outline:none;border-color:var(--accent)}
       <button class="btn btn-sm btn-ghost" onclick="refreshTrainingJobs()">🔄 Refresh</button>
     </div>
     <div id="trJobsList" style="font-size:0.85rem;color:var(--muted)">No training jobs.</div>
+  </div>
+</div>
+
+<!-- ==================== MODEL MANAGER TAB ==================== -->
+<div id="panel-models" class="panel">
+  <div class="main-grid">
+    <div class="card">
+      <h2>📦 Installed Models</h2>
+      <div style="margin-bottom:10px;display:flex;gap:8px;flex-wrap:wrap">
+        <button class="btn btn-sm btn-ghost" onclick="fetchModels()">🔄 Refresh</button>
+        <button class="btn btn-sm btn-ghost" onclick="fetchBackends()">📊 Backend Status</button>
+        <button class="btn btn-sm btn-ghost" onclick="fetchDeviceInfo()">💻 Device Info</button>
+      </div>
+      <div id="modelsList" style="font-size:0.85rem;color:var(--muted)">Loading models...</div>
+    </div>
+    <div class="card">
+      <h2>🌏 Language Coverage</h2>
+      <div id="langCoverage" style="font-size:0.85rem;color:var(--muted)">Loading languages...</div>
+    </div>
+  </div>
+  <div class="card" style="margin-top:20px">
+    <h2>📊 Backend & Device Status</h2>
+    <div class="main-grid">
+      <div>
+        <h3 style="font-size:0.8rem;color:var(--muted);margin-bottom:8px">BACKENDS</h3>
+        <div id="backendsInfo" style="font-size:0.85rem;color:var(--muted)">—</div>
+      </div>
+      <div>
+        <h3 style="font-size:0.8rem;color:var(--muted);margin-bottom:8px">DEVICE</h3>
+        <div id="deviceInfo" style="font-size:0.85rem;color:var(--muted)">—</div>
+      </div>
+    </div>
+  </div>
+  <div class="card" style="margin-top:20px">
+    <h2>⬇️ Download Model</h2>
+    <p style="color:var(--muted);font-size:0.82rem;margin-bottom:12px;line-height:1.5">
+      Download additional voice models for new languages or higher quality. Models are stored locally in the models/ directory.
+    </p>
+    <div class="form-row">
+      <div class="form-group" style="flex:2">
+        <label>Model ID</label>
+        <input type="text" id="dlModelID" placeholder="e.g. en_GB-alba-medium or ai4b-ta-female">
+      </div>
+      <div class="form-group">
+        <label>&nbsp;</label>
+        <button class="btn btn-primary" onclick="downloadModel()">⬇️ Download</button>
+      </div>
+    </div>
+    <div id="dlStatus" class="status-msg" style="margin-top:8px">Enter a model ID to download</div>
+    <div class="progress-outer" id="dlProgressOuter" style="margin-top:10px;display:none">
+      <div class="progress-inner" id="dlProgressBar" style="width:0%"></div>
+      <div class="progress-text" id="dlProgressText">0%</div>
+    </div>
   </div>
 </div>
 
@@ -604,7 +777,11 @@ select:focus,input:focus{outline:none;border-color:var(--accent)}
 
 <!-- ==================== ALL LANGUAGES TAB ==================== -->
 <div id="panel-languages" class="panel">
-  <h2 style="color:var(--muted);margin-bottom:16px;font-size:0.95rem">🌏 TEST ALL 9 LANGUAGES (OFFLINE)</h2>
+  <h2 style="color:var(--muted);margin-bottom:16px;font-size:0.95rem">🌏 TEST ALL 17 LANGUAGES (OFFLINE — Multi-Backend)</h2>
+  <div style="margin-bottom:12px;display:flex;gap:8px;flex-wrap:wrap">
+    <button class="btn btn-primary btn-sm" onclick="testAllLanguages()">🔊 Test All</button>
+    <span id="langBatchStatus" class="status-msg" style="font-size:0.78rem">Click to test all languages sequentially</span>
+  </div>
   <div id="langGrid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:16px"></div>
 </div>
 
@@ -645,6 +822,7 @@ function switchTab(name) {
   document.getElementById('panel-' + name).classList.add('active');
   if (name === 'languages') buildLanguageGrid();
   if (name === 'training') refreshTrainingJobs();
+  if (name === 'models') { fetchModels(); fetchBackends(); fetchDeviceInfo(); }
 }
 
 // ======== LOGGING ========
@@ -662,13 +840,16 @@ function clearLogs() { document.getElementById('logBox').innerHTML = ''; }
 // ======== SCRIPT DETECTION ========
 function detectScript(text) {
   const scripts = {
-    'Devanagari (Hindi/Marathi)': /[\u0900-\u097F]/,
-    'Bengali': /[\u0980-\u09FF]/,
+    'Devanagari (Hindi/Marathi/Nepali/Sanskrit)': /[\u0900-\u097F]/,
+    'Bengali (Bengali/Assamese)': /[\u0980-\u09FF]/,
     'Tamil': /[\u0B80-\u0BFF]/,
     'Telugu': /[\u0C00-\u0C7F]/,
     'Kannada': /[\u0C80-\u0CFF]/,
     'Gujarati': /[\u0A80-\u0AFF]/,
-    'Gurmukhi (Panjabi)': /[\u0A00-\u0A7F]/,
+    'Gurmukhi (Punjabi)': /[\u0A00-\u0A7F]/,
+    'Malayalam': /[\u0D00-\u0D7F]/,
+    'Odia': /[\u0B00-\u0B7F]/,
+    'Arabic (Urdu)': /[\u0600-\u06FF]/,
     'Latin (English/Romanized)': /[a-zA-Z]/,
   };
   const found = [];
@@ -724,12 +905,18 @@ async function speakRealtime() {
   const voice = document.getElementById('rtVoice').value;
   const emotion = document.getElementById('rtEmotion').value;
 
-  setStatus('rtStatus', '⏳ Synthesizing with Piper (offline)...', '');
+  const pace = parseFloat(document.getElementById('rtPace')?.value || '1.0');
+  const transliterate = document.getElementById('rtTranslit')?.checked || false;
+  const autoBackend = document.getElementById('rtAutoBackend')?.checked || true;
+
+  setStatus('rtStatus', '⏳ Synthesizing (multi-backend, offline)...', '');
   document.getElementById('rtSpeak').disabled = true;
   const startTime = performance.now();
 
   try {
-    const body = { text, language: lang, output_format: 'wav', sample_rate: 22050 };
+    const body = { text, language: lang, output_format: 'wav', sample_rate: 22050, speed: pace };
+    if (transliterate) body.transliterate = true;
+    if (!autoBackend) body.backend = 'piper';
     if (voice.startsWith('custom:')) {
       body.custom_voice_id = voice.replace('custom:', '');
     } else if (voice) {
@@ -764,6 +951,9 @@ async function speakRealtime() {
     document.getElementById('metaSR').textContent = '22050';
     document.getElementById('metaSamples').textContent = Math.round(blob.size / 2);
     document.getElementById('metaDuration').textContent = (blob.size / 2 / 22050).toFixed(1) + 's';
+    const backendUsed = res.headers.get('X-Backend') || 'Piper';
+    if (document.getElementById('metaBackend')) document.getElementById('metaBackend').textContent = backendUsed;
+    if (document.getElementById('metaSpeed')) document.getElementById('metaSpeed').textContent = pace + 'x';
 
     // Show custom voice info
     const cvID = res.headers.get('X-Custom-Voice-ID');
@@ -846,7 +1036,10 @@ async function speakViaConvertAndSend(text) {
   const lang = document.getElementById('rtLang').value;
   const voice = document.getElementById('rtVoice').value;
   const emotion = document.getElementById('rtEmotion').value;
-  const body = { callId: 'ui-' + Date.now(), text: text, language: lang, sample_rate: 22050 };
+  const pace = parseFloat(document.getElementById('rtPace')?.value || '1.0');
+  const transliterate = document.getElementById('rtTranslit')?.checked || false;
+  const body = { callId: 'ui-' + Date.now(), text: text, language: lang, sample_rate: 22050, speed: pace };
+  if (transliterate) body.transliterate = true;
   if (voice.startsWith('custom:')) body.custom_voice_id = voice.replace('custom:', '');
   else if (voice) body.voice_id = voice;
   if (emotion !== 'neutral') body.emotion = { label: emotion };
@@ -1101,27 +1294,149 @@ function handleWSAudio(blobData) {
   audio.style.display = 'block';
 }
 
+// ======== PACE CONTROL ========
+function setPace(val) {
+  const slider = document.getElementById('rtPace');
+  if (slider) slider.value = val;
+  const display = document.getElementById('rtPaceVal');
+  if (display) display.textContent = val + 'x';
+  document.querySelectorAll('.pace-chip').forEach(c => {
+    c.classList.toggle('active', parseFloat(c.dataset.pace) === parseFloat(val));
+  });
+}
+
+if (document.getElementById('rtPace')) {
+  document.getElementById('rtPace').addEventListener('input', function() {
+    const display = document.getElementById('rtPaceVal');
+    if (display) display.textContent = this.value + 'x';
+    document.querySelectorAll('.pace-chip').forEach(c => {
+      c.classList.toggle('active', parseFloat(c.dataset.pace) === parseFloat(this.value));
+    });
+  });
+}
+
+// ======== MODEL MANAGER ========
+async function fetchModels() {
+  const el = document.getElementById('modelList');
+  if (!el) return;
+  el.innerHTML = '<div style="color:var(--muted)">Loading models...</div>';
+  try {
+    const res = await fetch(`${HTTP_BASE}/v1/models`);
+    if (!res.ok) throw new Error('Failed to fetch models');
+    const data = await res.json();
+    const models = data.models || [];
+    if (models.length === 0) { el.innerHTML = '<div style="color:var(--muted)">No models installed.</div>'; return; }
+    el.innerHTML = models.map(m => {
+      const statusColor = m.loaded ? 'var(--success)' : 'var(--muted)';
+      const statusText = m.loaded ? '● Loaded' : '○ Available';
+      return `<div style="display:flex;justify-content:space-between;align-items:center;padding:10px;border-bottom:1px solid var(--border)">
+        <div><strong>${m.name || m.id}</strong><br><span style="font-size:0.78rem;color:var(--muted)">${m.backend || 'piper'} · ${m.language || '?'} · ${m.size || '?'}</span></div>
+        <span style="color:${statusColor};font-size:0.82rem">${statusText}</span>
+      </div>`;
+    }).join('');
+  } catch (e) {
+    el.innerHTML = `<div style="color:var(--error)">Error: ${e.message}</div>`;
+  }
+}
+
+async function fetchBackends() {
+  const el = document.getElementById('backendStatus');
+  if (!el) return;
+  try {
+    const res = await fetch(`${HTTP_BASE}/v1/backends`);
+    if (!res.ok) throw new Error('Failed');
+    const data = await res.json();
+    const backends = data.backends || [];
+    el.innerHTML = backends.map(b => {
+      const color = b.available ? 'var(--success)' : 'var(--error)';
+      return `<div style="display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--border)">
+        <span><strong>${b.name}</strong> <span style="color:var(--muted);font-size:0.78rem">${b.version || ''}</span></span>
+        <span style="color:${color}">${b.available ? '✅ Ready' : '❌ Unavailable'}</span>
+      </div>`;
+    }).join('');
+  } catch (e) {
+    el.innerHTML = `<div style="color:var(--muted)">Could not fetch backend info</div>`;
+  }
+}
+
+async function fetchDeviceInfo() {
+  const el = document.getElementById('deviceInfo');
+  if (!el) return;
+  try {
+    const res = await fetch(`${HTTP_BASE}/v1/device`);
+    if (!res.ok) throw new Error('Failed');
+    const data = await res.json();
+    el.innerHTML = `<div style="font-size:0.85rem">
+      <div><strong>CPU:</strong> ${data.cpu || 'N/A'} · Cores: ${data.cores || '?'}</div>
+      <div><strong>Memory:</strong> ${data.memory_total || '?'} total · ${data.memory_used || '?'} used</div>
+      <div><strong>GPU:</strong> ${data.gpu || 'None (CPU-first mode)'}</div>
+      <div><strong>Platform:</strong> ${data.platform || navigator.platform}</div>
+    </div>`;
+  } catch (e) {
+    el.innerHTML = `<div style="color:var(--muted)">Device info unavailable</div>`;
+  }
+}
+
+async function downloadModel() {
+  const modelId = document.getElementById('modelIdInput')?.value?.trim();
+  if (!modelId) return;
+  const bar = document.getElementById('modelDownloadBar');
+  const status = document.getElementById('modelDownloadStatus');
+  if (bar) bar.style.width = '0%';
+  if (status) status.textContent = 'Starting download...';
+  try {
+    const res = await fetch(`${HTTP_BASE}/v1/models/${encodeURIComponent(modelId)}/download`, { method: 'POST' });
+    if (!res.ok) throw new Error(await res.text());
+    const data = await res.json();
+    if (status) status.textContent = `Download started: ${data.model_id || modelId}`;
+    if (bar) bar.style.width = '100%';
+    log(`Model download started: ${modelId}`, 'success');
+    setTimeout(() => fetchModels(), 2000);
+  } catch (e) {
+    if (status) status.textContent = `Error: ${e.message}`;
+    log(`Model download failed: ${e.message}`, 'error');
+  }
+}
+
+async function testAllLanguages() {
+  log('Testing all 17 languages...', 'info');
+  for (let i = 0; i < LANG_TESTS.length; i++) {
+    await testLanguage(i);
+    await new Promise(r => setTimeout(r, 500));
+  }
+  log('All language tests complete!', 'success');
+}
+
 // ======== ALL LANGUAGES TAB ========
 const LANG_TESTS = [
-  { code: 'hi', name: 'Hindi', flag: '🇮🇳', text: 'नमस्ते, मेरा नाम प्रथम है। आज मौसम बहुत अच्छा है, बाहर धूप खिली हुई है।', script: 'Devanagari' },
-  { code: 'en', name: 'English', flag: '🇺🇸', text: 'Hello! Welcome to our fully offline text-to-speech engine. This is powered by Piper with no internet required.', script: 'Latin' },
-  { code: 'en-IN', name: 'English (Indian)', flag: '🇮🇳', text: 'Good morning! I am speaking in Indian English accent. The weather today is quite pleasant.', script: 'Latin' },
-  { code: 'bn', name: 'Bengali', flag: '🇮🇳', text: 'নমস্কার, আমি বাংলায় কথা বলছি। আজ আবহাওয়া খুব সুন্দর।', script: 'Bengali' },
-  { code: 'ta', name: 'Tamil', flag: '🇮🇳', text: 'வணக்கம், நான் தமிழில் பேசுகிறேன். இன்று வானிலை மிகவும் நன்றாக உள்ளது.', script: 'Tamil' },
-  { code: 'te', name: 'Telugu', flag: '🇮🇳', text: 'నమస్కారం, నేను తెలుగులో మాట్లాడుతున్నాను. ఈ రోజు వాతావరణం చాలా బాగుంది.', script: 'Telugu' },
-  { code: 'kn', name: 'Kannada', flag: '🇮🇳', text: 'ನಮಸ್ಕಾರ, ನಾನು ಕನ್ನಡದಲ್ಲಿ ಮಾತನಾಡುತ್ತಿದ್ದೇನೆ. ಇವತ್ತು ಹವಾಮಾನ ತುಂಬಾ ಚೆನ್ನಾಗಿದೆ.', script: 'Kannada' },
-  { code: 'mr', name: 'Marathi', flag: '🇮🇳', text: 'नमस्कार, मी मराठीत बोलत आहे. आज हवामान खूप छान आहे.', script: 'Devanagari' },
-  { code: 'gu', name: 'Gujarati', flag: '🇮🇳', text: 'નમસ્તે, હું ગુજરાતીમાં વાત કરું છું. આજે હવામાન ખૂબ સારું છે.', script: 'Gujarati' },
-  { code: 'pa', name: 'Panjabi', flag: '🇮🇳', text: 'ਸਤ ਸ੍ਰੀ ਅਕਾਲ, ਮੈਂ ਪੰਜਾਬੀ ਵਿੱਚ ਬੋਲ ਰਿਹਾ ਹਾਂ। ਅੱਜ ਮੌਸਮ ਬਹੁਤ ਵਧੀਆ ਹੈ।', script: 'Gurmukhi' },
+  { code: 'hi', name: 'Hindi', flag: '🇮🇳', text: 'नमस्ते, मेरा नाम प्रथम है। आज मौसम बहुत अच्छा है, बाहर धूप खिली हुई है।', script: 'Devanagari', backend: 'Piper' },
+  { code: 'en', name: 'English (US)', flag: '🇺🇸', text: 'Hello! Welcome to our fully offline text-to-speech engine. This is powered by multiple backends with no internet required.', script: 'Latin', backend: 'Piper' },
+  { code: 'en-IN', name: 'English (Indian)', flag: '🇮🇳', text: 'Good morning! I am speaking in Indian English accent. The weather today is quite pleasant.', script: 'Latin', backend: 'Piper' },
+  { code: 'en-GB', name: 'English (British)', flag: '🇬🇧', text: 'Good afternoon! This is British English. The weather is rather lovely today, wouldn\'t you say?', script: 'Latin', backend: 'Piper' },
+  { code: 'te', name: 'Telugu', flag: '🇮🇳', text: 'నమస్కారం, నేను తెలుగులో మాట్లాడుతున్నాను. ఈ రోజు వాతావరణం చాలా బాగుంది.', script: 'Telugu', backend: 'Piper' },
+  { code: 'ml', name: 'Malayalam', flag: '🇮🇳', text: 'നമസ്കാരം, ഞാൻ മലയാളത്തിൽ സംസാരിക്കുന്നു. ഇന്ന് കാലാവസ്ഥ വളരെ നല്ലതാണ്.', script: 'Malayalam', backend: 'Piper' },
+  { code: 'ne', name: 'Nepali', flag: '🇳🇵', text: 'नमस्ते, म नेपालीमा बोल्दैछु। आज मौसम धेरै राम्रो छ।', script: 'Devanagari', backend: 'Piper' },
+  { code: 'mr', name: 'Marathi', flag: '🇮🇳', text: 'नमस्कार, मी मराठीत बोलत आहे. आज हवामान खूप छान आहे.', script: 'Devanagari', backend: 'AI4Bharat' },
+  { code: 'bn', name: 'Bengali', flag: '🇮🇳', text: 'নমস্কার, আমি বাংলায় কথা বলছি। আজ আবহাওয়া খুব সুন্দর।', script: 'Bengali', backend: 'AI4Bharat' },
+  { code: 'gu', name: 'Gujarati', flag: '🇮🇳', text: 'નમસ્તે, હું ગુજરાતીમાં વાત કરું છું. આજે હવામાન ખૂબ સારું છે.', script: 'Gujarati', backend: 'AI4Bharat' },
+  { code: 'ta', name: 'Tamil', flag: '🇮🇳', text: 'வணக்கம், நான் தமிழில் பேசுகிறேன். இன்று வானிலை மிகவும் நன்றாக உள்ளது.', script: 'Tamil', backend: 'AI4Bharat' },
+  { code: 'kn', name: 'Kannada', flag: '🇮🇳', text: 'ನಮಸ್ಕಾರ, ನಾನು ಕನ್ನಡದಲ್ಲಿ ಮಾತನಾಡುತ್ತಿದ್ದೇನೆ. ಇವತ್ತು ಹವಾಮಾನ ತುಂಬಾ ಚೆನ್ನಾಗಿದೆ.', script: 'Kannada', backend: 'AI4Bharat' },
+  { code: 'as', name: 'Assamese', flag: '🇮🇳', text: 'নমস্কাৰ, মই অসমীয়াত কথা কৈ আছো. আজি বতৰ বহুত ভাল আছে.', script: 'Bengali', backend: 'AI4Bharat' },
+  { code: 'or', name: 'Odia', flag: '🇮🇳', text: 'ନମସ୍କାର, ମୁଁ ଓଡ଼ିଆରେ କଥା କହୁଛି. ଆଜି ପାଣିପାଗ ବହୁତ ଭଲ ଅଛି.', script: 'Odia', backend: 'AI4Bharat' },
+  { code: 'pa', name: 'Punjabi', flag: '🇮🇳', text: 'ਸਤ ਸ੍ਰੀ ਅਕਾਲ, ਮੈਂ ਪੰਜਾਬੀ ਵਿੱਚ ਬੋਲ ਰਿਹਾ ਹਾਂ। ਅੱਜ ਮੌਸਮ ਬਹੁਤ ਵਧੀਆ ਹੈ।', script: 'Gurmukhi', backend: 'MMS-TTS' },
+  { code: 'ur', name: 'Urdu', flag: '🇵🇰', text: 'السلام علیکم، میں اردو میں بول رہا ہوں۔ آج موسم بہت اچھا ہے۔', script: 'Arabic', backend: 'MMS-TTS' },
+  { code: 'sa', name: 'Sanskrit', flag: '🇮🇳', text: 'नमस्ते, अहं संस्कृतभाषायां वदामि। अद्य वातावरणं सुन्दरम् अस्ति।', script: 'Devanagari', backend: 'MMS-TTS' },
 ];
 
 function buildLanguageGrid() {
   const grid = document.getElementById('langGrid');
   grid.innerHTML = '';
   LANG_TESTS.forEach((lt, idx) => {
+    const backendColor = lt.backend === 'Piper' ? '#4fc3f7' : lt.backend === 'AI4Bharat' ? '#81c784' : lt.backend === 'MMS-TTS' ? '#ffb74d' : '#ce93d8';
     grid.innerHTML += `
     <div class="card" id="langCard${idx}">
       <h2>${lt.flag} ${lt.name} (${lt.code}) — <span style="color:var(--accent);font-size:0.75rem">${lt.script}</span></h2>
+      <div style="display:inline-block;padding:2px 8px;border-radius:10px;font-size:0.7rem;background:${backendColor}22;color:${backendColor};border:1px solid ${backendColor}44;margin-bottom:8px">${lt.backend}</div>
       <div style="font-size:0.88rem;color:var(--text);margin-bottom:10px;line-height:1.5">${lt.text}</div>
       <div style="display:flex;gap:8px;align-items:center">
         <button class="btn btn-primary btn-sm" onclick="testLanguage(${idx})">🔊 Test</button>
@@ -1518,12 +1833,18 @@ async function startTraining() {
 
   setStatus('trStartStatus', '⏳ Starting training job...', '');
   try {
+    const trLang = document.getElementById('trLanguage');
+    const trBack = document.getElementById('trBackend');
+    const trQuant = document.getElementById('trQuantize');
     const body = {
       voice_id: voiceID, voice_name: voiceName, audio_path: audioPath,
       epochs: parseInt(document.getElementById('trEpochs').value) || 500,
       quality_target: parseInt(document.getElementById('trQuality').value) || 90,
       max_hours: parseInt(document.getElementById('trMaxHours').value) || 12,
       base_model: document.getElementById('trBaseModel').value,
+      language: trLang ? trLang.value : 'hi_IN',
+      training_backend: trBack ? trBack.value : 'auto',
+      quantize: trQuant ? trQuant.checked : false,
     };
     const res = await fetch(`${HTTP_BASE}/v1/training/start`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
@@ -1576,6 +1897,8 @@ function updateTrainingUI(data) {
   if (data.validation_loss > 0) document.getElementById('trValLoss').textContent = data.validation_loss.toFixed(4);
   if (data.similarity > 0) document.getElementById('trSimilarity').textContent = data.similarity.toFixed(1) + '%';
   if (data.eta && data.eta !== '0s') document.getElementById('trETA').textContent = data.eta;
+  if (data.quality_score > 0 && document.getElementById('trQualityScore')) document.getElementById('trQualityScore').textContent = data.quality_score.toFixed(1) + '%';
+  if (data.training_backend && document.getElementById('trBackendType')) document.getElementById('trBackendType').textContent = data.training_backend;
 }
 
 async function checkJobStatus(jobID) {
@@ -1687,9 +2010,9 @@ function drawWaveform(canvas, arrayBuf) {
 window.addEventListener('load', () => {
   fetchHealth();
   refreshVoiceProfiles();
-  log('TTS Engine UI loaded — Offline Piper backend', 'info');
-  log('New features: Voice Training, Typing TTS, WS Streaming', 'info');
-  log('Custom voice cloning available in Voice Training tab', 'info');
+  log('TTS Engine v2 — Indian Multilingual (17 languages, 4 backends)', 'info');
+  log('Backends: Piper | AI4Bharat | MMS-TTS | eSpeak-ng', 'info');
+  log('Features: Voice Training, Model Manager, Pace Control, Transliteration', 'info');
 });
 </script>
 </body>

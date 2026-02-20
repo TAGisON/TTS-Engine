@@ -36,28 +36,39 @@ const (
 	StatusCancelled     TrainingStatus = "cancelled"
 )
 
+// TrainingBackendType identifies which training path to use.
+type TrainingBackendType string
+
+const (
+	BackendPiper TrainingBackendType = "piper" // Piper VITS2 (en, hi, te, ml, ne)
+	BackendCoqui TrainingBackendType = "coqui" // Coqui FastPitch (mr, bn, gu, ta, kn, as, or)
+	BackendAuto  TrainingBackendType = "auto"  // Auto-detect from language
+)
+
 // TrainingJob represents a single voice model training job.
 type TrainingJob struct {
-	ID              string         `json:"id"`
-	VoiceID         string         `json:"voice_id"`
-	VoiceName       string         `json:"voice_name"`
-	Status          TrainingStatus `json:"status"`
-	Progress        float64        `json:"progress"` // 0-100
-	CurrentStep     string         `json:"current_step"`
-	CurrentEpoch    int            `json:"current_epoch"`
-	TotalEpochs     int            `json:"total_epochs"`
-	TrainingLoss    float64        `json:"training_loss"`
-	ValidationLoss  float64        `json:"validation_loss"`
-	Similarity      float64        `json:"similarity"` // Current voice similarity %
-	ETA             time.Duration  `json:"eta"`
-	StartedAt       time.Time      `json:"started_at"`
-	CompletedAt     *time.Time     `json:"completed_at,omitempty"`
-	ErrorDetail     string         `json:"error_detail,omitempty"`
-	OutputModelPath string         `json:"output_model_path,omitempty"`
-	AudioPath       string         `json:"audio_path"`
-	BaseModel       string         `json:"base_model"`
-	LogLines        []string       `json:"log_lines,omitempty"` // Last N log lines
-	Config          JobConfig      `json:"config"`
+	ID              string              `json:"id"`
+	VoiceID         string              `json:"voice_id"`
+	VoiceName       string              `json:"voice_name"`
+	Status          TrainingStatus      `json:"status"`
+	Progress        float64             `json:"progress"` // 0-100
+	CurrentStep     string              `json:"current_step"`
+	CurrentEpoch    int                 `json:"current_epoch"`
+	TotalEpochs     int                 `json:"total_epochs"`
+	TrainingLoss    float64             `json:"training_loss"`
+	ValidationLoss  float64             `json:"validation_loss"`
+	Similarity      float64             `json:"similarity"` // Current voice similarity %
+	QualityScore    float64             `json:"quality_score"` // 0-100 from validate.py
+	ETA             time.Duration       `json:"eta"`
+	StartedAt       time.Time           `json:"started_at"`
+	CompletedAt     *time.Time          `json:"completed_at,omitempty"`
+	ErrorDetail     string              `json:"error_detail,omitempty"`
+	OutputModelPath string              `json:"output_model_path,omitempty"`
+	AudioPath       string              `json:"audio_path"`
+	BaseModel       string              `json:"base_model"`
+	TrainingBackend TrainingBackendType `json:"training_backend"` // piper or coqui
+	LogLines        []string            `json:"log_lines,omitempty"` // Last N log lines
+	Config          JobConfig           `json:"config"`
 
 	// Internal
 	cancelCh chan struct{} `json:"-"`
@@ -66,14 +77,17 @@ type TrainingJob struct {
 
 // JobConfig holds per-job training configuration (can override global config).
 type JobConfig struct {
-	Epochs           int     `json:"epochs"`
-	BatchSize        int     `json:"batch_size"`
-	LearningRate     float64 `json:"learning_rate"`
-	SampleRate       int     `json:"sample_rate"`
-	QualityTarget    float64 `json:"quality_target"`
-	MaxTrainingHours float64 `json:"max_training_hours"`
-	BaseModel        string  `json:"base_model"`
-	UseGPU           bool    `json:"use_gpu"`
+	Epochs           int                 `json:"epochs"`
+	BatchSize        int                 `json:"batch_size"`
+	LearningRate     float64             `json:"learning_rate"`
+	SampleRate       int                 `json:"sample_rate"`
+	QualityTarget    float64             `json:"quality_target"`
+	MaxTrainingHours float64             `json:"max_training_hours"`
+	BaseModel        string              `json:"base_model"`
+	Language         string              `json:"language"`          // e.g. "hi_IN", "mr_IN"
+	Backend          TrainingBackendType `json:"backend"`           // piper, coqui, or auto
+	Quantize         bool                `json:"quantize"`          // INT8 quantization
+	UseGPU           bool                `json:"use_gpu"`
 }
 
 // ProgressCallback is called when training progress updates.
@@ -188,7 +202,19 @@ func (p *Pipeline) StartTraining(voiceID, voiceName, audioPath string, overrides
 		if overrides.BaseModel != "" {
 			jobCfg.BaseModel = overrides.BaseModel
 		}
+		if overrides.Language != "" {
+			jobCfg.Language = overrides.Language
+		}
+		if overrides.Backend != "" {
+			jobCfg.Backend = overrides.Backend
+		}
+		jobCfg.Quantize = overrides.Quantize
 		jobCfg.UseGPU = overrides.UseGPU
+	}
+
+	// Default backend to auto if not specified
+	if jobCfg.Backend == "" {
+		jobCfg.Backend = BackendAuto
 	}
 
 	job := &TrainingJob{
