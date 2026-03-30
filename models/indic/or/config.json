@@ -1,0 +1,14 @@
+{
+  "language": "or",
+  "language_name": "Odia",
+  "backend": "ai4bharat",
+  "models_needed": [
+    "C:\\Users\\user\\Documents\\GitHub\\TTS-Engine\\models\\indic\\or/fastpitch.onnx (for ONNX inference)",
+    "C:\\Users\\user\\Documents\\GitHub\\TTS-Engine\\models\\indic\\or/hifigan.onnx (for ONNX inference)",
+    "OR install Coqui TTS: pip install TTS"
+  ],
+  "audio": {
+    "sample_rate": 22050
+  },
+  "status": "directory_created"
+}

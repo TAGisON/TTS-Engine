@@ -1,14 +1,15 @@
 // Package tts — transliterator.go converts Romanized Indian text to native scripts.
 // Uses a two-tier approach:
-//   1. IndicXlit (ML-based, high quality) — via Python subprocess
-//   2. Aksharamukha (rule-based, deterministic) — via Python subprocess
-//   3. Built-in basic rules — for common patterns when Python unavailable
+//  1. IndicXlit (ML-based, high quality) — via Python subprocess
+//  2. Aksharamukha (rule-based, deterministic) — via Python subprocess
+//  3. Built-in basic rules — for common patterns when Python unavailable
 package tts
 
 import (
 	"encoding/json"
 	"fmt"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -17,30 +18,30 @@ import (
 
 // Transliterator handles Romanized → native script conversion.
 type Transliterator struct {
-	pythonPath    string
-	scriptPath    string
-	projectRoot   string
-	preprocessor  *TextPreprocessor
-	logger        *logging.Logger
+	pythonPath   string
+	scriptPath   string
+	projectRoot  string
+	preprocessor *TextPreprocessor
+	logger       *logging.Logger
 }
 
 // TransliterationResult holds the result of transliteration.
 type TransliterationResult struct {
-	OriginalText      string `json:"original_text"`
-	TransliteratedText string `json:"transliterated_text"`
-	SourceScript      string `json:"source_script"`
-	TargetScript      string `json:"target_script"`
-	Method            string `json:"method"` // "indicxlit", "aksharamukha", "builtin"
-	Language          string `json:"language"`
-	Confidence        float64 `json:"confidence"`
-	DurationMS        int64   `json:"duration_ms"`
+	OriginalText       string  `json:"original_text"`
+	TransliteratedText string  `json:"transliterated_text"`
+	SourceScript       string  `json:"source_script"`
+	TargetScript       string  `json:"target_script"`
+	Method             string  `json:"method"` // "indicxlit", "aksharamukha", "builtin"
+	Language           string  `json:"language"`
+	Confidence         float64 `json:"confidence"`
+	DurationMS         int64   `json:"duration_ms"`
 }
 
 // NewTransliterator creates a new Transliterator instance.
 func NewTransliterator(projectRoot string, logger *logging.Logger) *Transliterator {
 	t := &Transliterator{
 		projectRoot:  projectRoot,
-		scriptPath:   projectRoot + "/scripts/transliterate.py",
+		scriptPath:   filepath.Join(projectRoot, "scripts", "transliterate.py"),
 		preprocessor: NewTextPreprocessor(),
 		logger:       logger.WithComponent("transliterator"),
 	}
@@ -113,7 +114,7 @@ func (t *Transliterator) transliteratePython(text string, language string) (*Tra
 	args := []string{
 		t.scriptPath,
 		"--language", langShort,
-		"--mode", "auto", // Try IndicXlit first, fall back to Aksharamukha
+		"--method", "auto", // Try IndicXlit first, fall back to Aksharamukha, then builtin
 	}
 
 	cmd := exec.Command(t.pythonPath, args...)
@@ -125,15 +126,44 @@ func (t *Transliterator) transliteratePython(text string, language string) (*Tra
 		return nil, fmt.Errorf("transliteration script failed: %w\noutput: %s", err, string(output))
 	}
 
-	var result TransliterationResult
-	if err := json.Unmarshal(output, &result); err != nil {
+	// Python script outputs: {"text": "...", "method": "...", "confidence": 0.95, "original": "...", ...}
+	// We need to match its field names
+	var pyOutput struct {
+		Text       string  `json:"text"`
+		Method     string  `json:"method"`
+		Confidence float64 `json:"confidence"`
+		Original   string  `json:"original"`
+		Language   string  `json:"language"`
+		Status     string  `json:"status"`
+		Error      string  `json:"error"`
+	}
+	if err := json.Unmarshal(output, &pyOutput); err != nil {
 		// If JSON parse fails, treat the entire output as the transliterated text
-		result.TransliteratedText = strings.TrimSpace(string(output))
-		result.Method = "python"
-		result.Confidence = 0.7
+		trimmed := strings.TrimSpace(string(output))
+		if trimmed == "" {
+			return nil, fmt.Errorf("empty transliteration output")
+		}
+		return &TransliterationResult{
+			TransliteratedText: trimmed,
+			Method:             "python",
+			Confidence:         0.7,
+		}, nil
 	}
 
-	return &result, nil
+	// Check for error status from Python
+	if pyOutput.Status == "error" {
+		return nil, fmt.Errorf("transliteration script error: %s", pyOutput.Error)
+	}
+
+	if pyOutput.Text == "" {
+		return nil, fmt.Errorf("transliteration returned empty text")
+	}
+
+	return &TransliterationResult{
+		TransliteratedText: pyOutput.Text,
+		Method:             pyOutput.Method,
+		Confidence:         pyOutput.Confidence,
+	}, nil
 }
 
 // builtinTransliterate provides basic Romanized → Devanagari conversion.
@@ -215,11 +245,13 @@ func (t *Transliterator) IsAvailable() bool {
 }
 
 func (t *Transliterator) findPython() {
-	for _, name := range []string{"python3", "python", "python3.10", "python3.11", "python3.12"} {
+	for _, name := range pythonSearchOrder() {
 		if path, err := exec.LookPath(name); err == nil {
-			t.pythonPath = path
-			t.logger.Info("found python for transliterator", "path", path)
-			return
+			if validatePython(path) {
+				t.pythonPath = path
+				t.logger.Info("found python for transliterator", "path", path)
+				return
+			}
 		}
 	}
 	t.logger.Warn("python not found — advanced transliteration unavailable, using builtin rules")

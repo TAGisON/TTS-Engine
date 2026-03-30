@@ -1,0 +1,14 @@
+{
+  "language": "gu",
+  "language_name": "Gujarati",
+  "backend": "ai4bharat",
+  "models_needed": [
+    "C:\\Users\\user\\Documents\\GitHub\\TTS-Engine\\models\\indic\\gu/fastpitch.onnx (for ONNX inference)",
+    "C:\\Users\\user\\Documents\\GitHub\\TTS-Engine\\models\\indic\\gu/hifigan.onnx (for ONNX inference)",
+    "OR install Coqui TTS: pip install TTS"
+  ],
+  "audio": {
+    "sample_rate": 22050
+  },
+  "status": "directory_created"
+}

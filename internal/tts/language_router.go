@@ -3,8 +3,9 @@
 //
 // Backend selection order per language group:
 //   Piper Languages  (en_US, en_GB, en_IN, hi_IN, te_IN, ml_IN, ne_NP): Piper > eSpeak
-//   AI4Bharat Langs  (mr_IN, bn_IN, gu_IN, ta_IN, kn_IN, as_IN, or_IN): AI4Bharat > Piper(hi_IN) > eSpeak
-//   MMS Languages    (pa_IN, ur_PK, sa_IN):                              MMS > eSpeak
+//   AI4Bharat Langs  (mr_IN, bn_IN, gu_IN, ta_IN, kn_IN, as_IN, or_IN): AI4Bharat > MMS > Piper > eSpeak
+//   MMS Languages    (pa_IN, ur_PK):                                     MMS > Piper > eSpeak
+//   Sanskrit         (sa_IN):                                            Piper > eSpeak (no MMS model)
 package tts
 
 import (
@@ -52,17 +53,20 @@ func (lr *LanguageRouter) buildRoutingTable() {
 		lr.routingTable[lang] = []string{"piper", "espeak"}
 	}
 
-	// AI4Bharat-first languages (fallback to Piper with Hindi if needed, then eSpeak)
+	// AI4Bharat-first languages (fallback to MMS, then Piper with Hindi if needed, then eSpeak)
 	indicLangs := []string{"mr_IN", "bn_IN", "gu_IN", "ta_IN", "kn_IN", "as_IN", "or_IN"}
 	for _, lang := range indicLangs {
-		lr.routingTable[lang] = []string{"ai4bharat", "espeak"}
+		lr.routingTable[lang] = []string{"ai4bharat", "mms", "piper", "espeak"}
 	}
 
 	// MMS-first languages
-	mmsLangs := []string{"pa_IN", "ur_PK", "sa_IN"}
+	mmsLangs := []string{"pa_IN", "ur_PK"}
 	for _, lang := range mmsLangs {
-		lr.routingTable[lang] = []string{"mms", "espeak"}
+		lr.routingTable[lang] = []string{"mms", "piper", "espeak"}
 	}
+
+	// Sanskrit — no MMS model available; try Piper then eSpeak
+	lr.routingTable["sa_IN"] = []string{"piper", "espeak"}
 }
 
 // Route selects the best backend for a synthesis request and executes it.

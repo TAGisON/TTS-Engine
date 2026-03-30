@@ -125,6 +125,12 @@ func (b *PiperBackend) Synthesize(req *BackendRequest) (*BackendResult, error) {
 
 	// Resolve voice model
 	voiceModel := req.VoiceID
+	// Validate that VoiceID is actually a Piper model (not an ai4bharat/mms voice ID)
+	if voiceModel != "" && b.resolveModelPath(voiceModel) == "" {
+		// Non-Piper voice ID (e.g. "ai4b-bn-female", "pa_IN-mms-male")
+		// Fall through to language-based lookup
+		voiceModel = ""
+	}
 	if voiceModel == "" {
 		voiceModel = b.defaultVoiceForLanguage(req.Language)
 	}
@@ -236,17 +242,50 @@ func (b *PiperBackend) Synthesize(req *BackendRequest) (*BackendResult, error) {
 func (b *PiperBackend) defaultVoiceForLanguage(lang string) string {
 	// Use the first voice in the registry for this language
 	voices, ok := piperVoiceRegistry[lang]
-	if !ok || len(voices) == 0 {
-		return ""
-	}
-	// Prefer installed voice
-	for _, v := range voices {
-		if b.isModelInstalled(v.ID) {
-			return v.ID
+	if ok {
+		// Prefer installed voice
+		for _, v := range voices {
+			if b.isModelInstalled(v.ID) {
+				return v.ID
+			}
 		}
 	}
-	// Return first even if not installed
-	return voices[0].ID
+
+	// Language family fallback: try related language with installed models
+	fallbackLangs := map[string][]string{
+		"en_GB": {"en_US"},
+		"en_IN": {"en_US"},
+		"ml_IN": {"te_IN"}, // Malayalam → Telugu (Dravidian family)
+		"ta_IN": {"te_IN"}, // Tamil → Telugu (Dravidian family)
+		"kn_IN": {"te_IN"}, // Kannada → Telugu (Dravidian family)
+		"mr_IN": {"hi_IN"}, // Marathi → Hindi (Devanagari)
+		"bn_IN": {"hi_IN"}, // Bengali → Hindi
+		"gu_IN": {"hi_IN"}, // Gujarati → Hindi
+		"pa_IN": {"hi_IN"}, // Punjabi → Hindi
+		"ur_PK": {"hi_IN"}, // Urdu → Hindi
+		"sa_IN": {"hi_IN"}, // Sanskrit → Hindi
+		"as_IN": {"hi_IN"}, // Assamese → Hindi
+		"or_IN": {"hi_IN"}, // Odia → Hindi
+	}
+	if fallbacks, ok := fallbackLangs[lang]; ok {
+		for _, fbLang := range fallbacks {
+			if fbVoices, ok := piperVoiceRegistry[fbLang]; ok {
+				for _, v := range fbVoices {
+					if b.isModelInstalled(v.ID) {
+						b.logger.Info("using fallback voice for language",
+							"requested", lang, "fallback_lang", fbLang, "voice", v.ID)
+						return v.ID
+					}
+				}
+			}
+		}
+	}
+
+	// Return first registered voice even if not installed (will error at synth time)
+	if ok && len(voices) > 0 {
+		return voices[0].ID
+	}
+	return ""
 }
 
 // isModelInstalled checks if a model's .onnx file exists locally.

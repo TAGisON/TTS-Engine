@@ -1,0 +1,14 @@
+{
+  "language": "bn",
+  "language_name": "Bengali",
+  "backend": "ai4bharat",
+  "models_needed": [
+    "C:\\Users\\user\\Documents\\GitHub\\TTS-Engine\\models\\indic\\bn/fastpitch.onnx (for ONNX inference)",
+    "C:\\Users\\user\\Documents\\GitHub\\TTS-Engine\\models\\indic\\bn/hifigan.onnx (for ONNX inference)",
+    "OR install Coqui TTS: pip install TTS"
+  ],
+  "audio": {
+    "sample_rate": 22050
+  },
+  "status": "directory_created"
+}

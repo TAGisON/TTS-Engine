@@ -168,7 +168,8 @@ func (e *Engine) loadFallbackModel() error {
 }
 
 // Synthesize performs TTS synthesis for the given request.
-// This is the main hot-path function — no allocations in critical section.
+// Routes through the multi-backend LanguageRouter when initialized,
+// falling back to direct Piper synthesis otherwise.
 func (e *Engine) Synthesize(req *SynthesisRequest) (*SynthesisResult, error) {
 	start := time.Now()
 
@@ -180,20 +181,58 @@ func (e *Engine) Synthesize(req *SynthesisRequest) (*SynthesisResult, error) {
 		return nil, fmt.Errorf("inference queue full, try again later")
 	}
 
-	// Select model
-	model := e.selectModel(req.Language)
-	if model == nil {
-		return nil, fmt.Errorf("no model available for language: %s", req.Language)
+	var samples []float32
+	var sampleRate int
+	var modelTime time.Duration
+	var backendUsed string
+
+	// ---- Multi-backend path (preferred) ----
+	if e.multiBackendInit && e.router != nil {
+		backendReq := e.buildBackendRequest(req)
+
+		modelStart := time.Now()
+		result, err := e.router.Route(backendReq)
+		modelTime = time.Since(modelStart)
+
+		if err != nil {
+			e.logger.Warn("router synthesis failed, falling back to direct piper",
+				"error", err, "language", req.Language, "request_id", req.RequestID)
+			// Fall through to old Piper path below
+		} else {
+			samples = result.Samples
+			sampleRate = result.SampleRate
+			backendUsed = result.Backend
+			e.logger.Info("synthesis via router",
+				"backend", backendUsed, "voice", result.VoiceUsed,
+				"samples", len(samples), "request_id", req.RequestID)
+		}
 	}
 
-	// Text preprocessing
-	phonemes := preprocessText(req.Text, req.Language)
-	_ = phonemes
+	// ---- Direct Piper path (fallback when router unavailable or failed) ----
+	if samples == nil {
+		model := e.selectModel(req.Language)
+		if model == nil {
+			return nil, fmt.Errorf("no model available for language: %s", req.Language)
+		}
+		phonemes := preprocessText(req.Text, req.Language)
+		_ = phonemes
 
-	// Run Piper inference
-	modelStart := time.Now()
-	samples, sampleRate := e.synthesizeWithModel(model, req)
-	modelTime := time.Since(modelStart)
+		// When falling back from another backend, the VoiceID may contain a
+		// non-Piper voice name (e.g. "mms-pa-male", "ai4b-mr-female").
+		// Clear it so synthesizeWithPiper uses language-based voice lookup.
+		piperReq := *req
+		piperReq.VoiceID = ""
+
+		modelStart := time.Now()
+		var err error
+		samples, sampleRate, err = e.synthesizeWithPiper(&piperReq)
+		modelTime = time.Since(modelStart)
+
+		if err != nil {
+			return nil, fmt.Errorf("synthesis failed for language %s: %w", req.Language, err)
+		}
+		backendUsed = "piper"
+	}
 
 	// Apply energy post-processing
 	if req.Emotion.Energy != 0 {
@@ -245,6 +284,45 @@ func (e *Engine) Synthesize(req *SynthesisRequest) (*SynthesisResult, error) {
 		VoiceSimilarity: voiceSimilarity,
 		CustomVoiceUsed: customVoiceUsed,
 	}, nil
+}
+
+// buildBackendRequest converts a SynthesisRequest to a BackendRequest for the router.
+func (e *Engine) buildBackendRequest(req *SynthesisRequest) *BackendRequest {
+	// Speed: use explicit speed, fallback to emotion speed, then 1.0
+	speed := float64(req.Emotion.Speed)
+	if speed <= 0 {
+		speed = 1.0
+	}
+
+	// Emotion-mapped Piper params
+	emotionLabel := req.Emotion.Label
+	if emotionLabel == "" {
+		emotionLabel = "neutral"
+	}
+	emotionParams := emotionToPiperArgs[emotionLabel]
+	if emotionParams.LengthScale == 0 {
+		emotionParams = emotionToPiperArgs["neutral"]
+	}
+
+	voiceID := req.VoiceID
+	if voiceID == "" && req.CustomVoiceID != "" && e.voiceProfiles != nil {
+		if profile, err := e.voiceProfiles.GetProfile(req.CustomVoiceID); err == nil && profile.Status == "trained" {
+			voiceID = profile.PiperParams.PreferredModel
+		}
+	}
+
+	return &BackendRequest{
+		Text:            req.Text,
+		Language:        req.Language,
+		VoiceID:         voiceID,
+		Speed:           speed,
+		SampleRate:      req.SampleRate,
+		RequestID:       req.RequestID,
+		EmotionLabel:    emotionLabel,
+		NoiseScale:      emotionParams.NoiseScale,
+		NoiseW:          emotionParams.NoiseW,
+		SentenceSilence: emotionParams.SentenceSilence,
+	}
 }
 
 // SynthesizeStream performs streaming TTS synthesis, sending chunks via callback.
@@ -313,27 +391,16 @@ func (e *Engine) selectModel(language string) *Model {
 }
 
 // synthesizeWithModel runs Piper TTS inference (fully offline).
-// Returns samples and the native sample rate from the model.
-func (e *Engine) synthesizeWithModel(model *Model, req *SynthesisRequest) ([]float32, int) {
+// Returns samples, sample rate, and error. Never returns silence on failure.
+func (e *Engine) synthesizeWithModel(model *Model, req *SynthesisRequest) ([]float32, int, error) {
 	if e.piperPath != "" {
 		samples, sr, err := e.synthesizeWithPiper(req)
 		if err != nil {
-			e.logger.Warn("piper synthesis failed, generating fallback silence",
-				"error", err, "request_id", req.RequestID)
-		} else {
-			return samples, sr
+			return nil, 0, fmt.Errorf("piper synthesis failed: %w", err)
 		}
-	} else {
-		e.logger.Warn("piper binary not found, generating fallback silence")
+		return samples, sr, nil
 	}
-
-	// Fallback: generate 1 second of silence
-	sr := model.SampleRate
-	if sr == 0 {
-		sr = 22050
-	}
-	samples := make([]float32, sr)
-	return samples, sr
+	return nil, 0, fmt.Errorf("piper binary not found, cannot synthesize")
 }
 
 // synthesizeWithPiper calls the Piper binary to generate speech (fully offline, no internet).
@@ -345,6 +412,12 @@ func (e *Engine) synthesizeWithPiper(req *SynthesisRequest) ([]float32, int, err
 
 	// Resolve voice model
 	voiceModel := req.VoiceID
+	if voiceModel != "" {
+		// Verify it resolves to an actual Piper model on disk
+		if e.resolveModelPath(voiceModel) == "" {
+			voiceModel = "" // non-Piper voice ID, fall through to language lookup
+		}
+	}
 	if voiceModel == "" && req.CustomVoiceID != "" && e.voiceProfiles != nil {
 		// Use custom voice profile's preferred model
 		if profile, err := e.voiceProfiles.GetProfile(req.CustomVoiceID); err == nil && profile.Status == "trained" {
@@ -527,21 +600,85 @@ func (e *Engine) resolveModelPath(voiceModel string) string {
 	return ""
 }
 
-// SynthesizeWithStreaming performs sentence-by-sentence synthesis via Piper,
-// sending each sentence chunk as it becomes ready (fully offline).
+// SynthesizeWithStreaming performs sentence-by-sentence synthesis,
+// routing through the multi-backend router when available.
 func (e *Engine) SynthesizeWithStreaming(req *SynthesisRequest, callback func(chunk audio.AudioChunk) error) error {
-	if e.piperPath == "" {
-		return fmt.Errorf("piper binary not found — offline TTS unavailable")
-	}
-
 	// Split text into sentences for chunked streaming
 	sentences := splitIntoSentences(req.Text)
 	if len(sentences) == 0 {
 		return fmt.Errorf("no text to synthesize")
 	}
 
-	// Resolve voice model
-	voice := req.VoiceID
+	// ---- Multi-backend router path ----
+	if e.multiBackendInit && e.router != nil {
+		e.logger.Info("streaming synthesis via router",
+			"sentences", len(sentences), "language", req.Language,
+			"request_id", req.RequestID)
+
+		var seqNum uint32
+		for i, sentence := range sentences {
+			sentence = strings.TrimSpace(sentence)
+			if sentence == "" {
+				continue
+			}
+
+			sentenceReq := &SynthesisRequest{
+				Text:          sentence,
+				Language:      req.Language,
+				VoiceID:       req.VoiceID,
+				CustomVoiceID: req.CustomVoiceID,
+				Emotion:       req.Emotion,
+				RequestID:     fmt.Sprintf("%s_s%d", req.RequestID, i),
+			}
+
+			backendReq := e.buildBackendRequest(sentenceReq)
+
+			result, err := e.router.Route(backendReq)
+			if err != nil {
+				e.logger.Warn("router streaming chunk failed",
+					"sentence_idx", i, "error", err)
+				continue
+			}
+
+			samples := result.Samples
+
+			// Apply custom voice transform if specified
+			if req.CustomVoiceID != "" && e.voiceProfiles != nil {
+				if profile, err := e.voiceProfiles.GetProfile(req.CustomVoiceID); err == nil && profile.Status == "trained" {
+					samples = ApplyVoiceTransform(samples, result.SampleRate, profile)
+				}
+			}
+
+			chunk := audio.AudioChunk{
+				Samples:    samples,
+				SampleRate: result.SampleRate,
+				Timestamp:  time.Now().UnixNano(),
+				SeqNum:     seqNum,
+				Final:      i >= len(sentences)-1,
+				RequestID:  req.RequestID,
+			}
+
+			if err := callback(chunk); err != nil {
+				return fmt.Errorf("stream callback error: %w", err)
+			}
+			seqNum++
+		}
+
+		e.logger.Info("streaming synthesis complete via router",
+			"chunks", seqNum, "request_id", req.RequestID)
+		return nil
+	}
+
+	// ---- Direct Piper fallback path ----
+	if e.piperPath == "" {
+		return fmt.Errorf("piper binary not found — offline TTS unavailable")
+	}
+
+	// Resolve voice model — clear non-Piper voice IDs from other backends
+	voice := ""
+	if req.VoiceID != "" && e.resolveModelPath(req.VoiceID) != "" {
+		voice = req.VoiceID // only use if it's an actual Piper model
+	}
 	if voice == "" {
 		// If using a custom voice profile, use its preferred model
 		if req.CustomVoiceID != "" && e.voiceProfiles != nil {
@@ -691,6 +828,8 @@ var voiceForLanguage = map[string]string{
 	"en":    "en_US-lessac-medium",
 	"en_US": "en_US-lessac-medium",
 	"en-US": "en_US-lessac-medium",
+	"en_GB": "en_GB-alba-medium",
+	"en-GB": "en_GB-alba-medium",
 	"en-IN": "en_US-ryan-medium",
 	"en_IN": "en_US-ryan-medium",
 	"hi":    "hi_IN-pratham-medium",
@@ -708,6 +847,9 @@ var voiceForLanguage = map[string]string{
 	"kn":    "te_IN-venkatesh-medium", // Kannada: Telugu model (Dravidian family)
 	"kn_IN": "te_IN-venkatesh-medium",
 	"kn-IN": "te_IN-venkatesh-medium",
+	"ml":    "te_IN-maya-medium", // Malayalam: Telugu model (Dravidian family) — ml_IN models not installed
+	"ml_IN": "te_IN-maya-medium",
+	"ml-IN": "te_IN-maya-medium",
 	"mr":    "hi_IN-pratham-medium", // Marathi: Hindi model (Devanagari script)
 	"mr_IN": "hi_IN-pratham-medium",
 	"mr-IN": "hi_IN-pratham-medium",
@@ -719,6 +861,18 @@ var voiceForLanguage = map[string]string{
 	"pa-IN": "hi_IN-pratham-medium",
 	"ne":    "ne_NP-google-medium",
 	"ne_NP": "ne_NP-google-medium",
+	"ur":    "hi_IN-pratham-medium", // Urdu: Hindi model (shared spoken base)
+	"ur_PK": "hi_IN-pratham-medium",
+	"ur-PK": "hi_IN-pratham-medium",
+	"sa":    "hi_IN-pratham-medium", // Sanskrit: Hindi model (Devanagari)
+	"sa_IN": "hi_IN-pratham-medium",
+	"sa-IN": "hi_IN-pratham-medium",
+	"as":    "hi_IN-pratham-medium", // Assamese: Hindi model
+	"as_IN": "hi_IN-pratham-medium",
+	"as-IN": "hi_IN-pratham-medium",
+	"or":    "hi_IN-pratham-medium", // Odia: Hindi model
+	"or_IN": "hi_IN-pratham-medium",
+	"or-IN": "hi_IN-pratham-medium",
 }
 
 // PiperEmotionParams holds Piper synthesis parameters for a given emotion.

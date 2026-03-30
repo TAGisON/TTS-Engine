@@ -51,22 +51,41 @@ import numpy as np
 # ============================================================================
 
 MODEL_MAP = {
-    "pa": "facebook/mms-tts-pan",   # Punjabi
-    "ur": "facebook/mms-tts-urd",   # Urdu
-    "sa": "facebook/mms-tts-san",   # Sanskrit
+    "pa": "facebook/mms-tts-pan",                # Punjabi
+    "ur": "facebook/mms-tts-urd-script_arabic",   # Urdu
+    # "sa" — Sanskrit: no MMS model available on HuggingFace.
+    "mr": "facebook/mms-tts-mar",                # Marathi
+    "bn": "facebook/mms-tts-ben",                # Bengali
+    "gu": "facebook/mms-tts-guj",                # Gujarati
+    "ta": "facebook/mms-tts-tam",                # Tamil
+    "kn": "facebook/mms-tts-kan",                # Kannada
+    "as": "facebook/mms-tts-asm",                # Assamese
+    "or": "facebook/mms-tts-ory",                # Odia
 }
 
 LANGUAGE_NAMES = {
     "pa": "Punjabi",
     "ur": "Urdu",
-    "sa": "Sanskrit",
+    "mr": "Marathi",
+    "bn": "Bengali",
+    "gu": "Gujarati",
+    "ta": "Tamil",
+    "kn": "Kannada",
+    "as": "Assamese",
+    "or": "Odia",
 }
 
 # ISO 639 aliases
 LANG_ALIASES = {
     "pa": "pa", "pa_IN": "pa", "pan": "pa", "PA": "pa",
     "ur": "ur", "ur_PK": "ur", "urd": "ur", "UR": "ur",
-    "sa": "sa", "sa_IN": "sa", "san": "sa", "SA": "sa",
+    "mr": "mr", "mr_IN": "mr", "mar": "mr", "MR": "mr",
+    "bn": "bn", "bn_IN": "bn", "ben": "bn", "BN": "bn",
+    "gu": "gu", "gu_IN": "gu", "guj": "gu", "GU": "gu",
+    "ta": "ta", "ta_IN": "ta", "tam": "ta", "TA": "ta",
+    "kn": "kn", "kn_IN": "kn", "kan": "kn", "KN": "kn",
+    "as": "as", "as_IN": "as", "asm": "as", "AS": "as",
+    "or": "or", "or_IN": "or", "ory": "or", "OR": "or",
 }
 
 

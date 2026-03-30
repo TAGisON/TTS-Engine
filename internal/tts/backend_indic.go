@@ -143,10 +143,10 @@ func (b *IndicBackend) Synthesize(req *BackendRequest) (*BackendResult, error) {
 	args := []string{
 		b.scriptPath,
 		"--language", langShort,
-		"--gender", gender,
+		"--voice", gender,
 		"--speed", fmt.Sprintf("%.2f", speed),
 		"--output", outFile,
-		"--model_dir", b.modelDir,
+		"--model-dir", b.modelDir,
 	}
 
 	b.logger.Info("indic synthesize",
@@ -211,11 +211,13 @@ func (b *IndicBackend) isModelInstalled(language string) bool {
 }
 
 func (b *IndicBackend) findPython() {
-	for _, name := range []string{"python3", "python", "python3.10", "python3.11", "python3.12"} {
+	for _, name := range pythonSearchOrder() {
 		if path, err := exec.LookPath(name); err == nil {
-			b.pythonPath = path
-			b.logger.Info("found python for indic backend", "path", path)
-			return
+			if validatePython(path) {
+				b.pythonPath = path
+				b.logger.Info("found python for indic backend", "path", path)
+				return
+			}
 		}
 	}
 	b.logger.Warn("python not found — ai4bharat backend unavailable")

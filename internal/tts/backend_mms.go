@@ -36,17 +36,51 @@ var mmsVoiceRegistry = map[string][]VoiceInfo{
 		{ID: "ur_PK-mms-male", Name: "Urdu Male", Language: "ur_PK", Gender: "male", Backend: "mms", Quality: "medium", Offline: true, SizeMB: 140},
 		{ID: "ur_PK-mms-female", Name: "Urdu Female", Language: "ur_PK", Gender: "female", Backend: "mms", Quality: "medium", Offline: true, SizeMB: 140},
 	},
-	"sa_IN": {
-		{ID: "sa_IN-mms-male", Name: "Sanskrit Male", Language: "sa_IN", Gender: "male", Backend: "mms", Quality: "medium", Offline: true, SizeMB: 140},
-		{ID: "sa_IN-mms-female", Name: "Sanskrit Female", Language: "sa_IN", Gender: "female", Backend: "mms", Quality: "medium", Offline: true, SizeMB: 140},
+	// AI4Bharat language MMS fallbacks
+	"mr_IN": {
+		{ID: "mr_IN-mms-male", Name: "Marathi Male", Language: "mr_IN", Gender: "male", Backend: "mms", Quality: "medium", Offline: true, SizeMB: 140},
+		{ID: "mr_IN-mms-female", Name: "Marathi Female", Language: "mr_IN", Gender: "female", Backend: "mms", Quality: "medium", Offline: true, SizeMB: 140},
+	},
+	"bn_IN": {
+		{ID: "bn_IN-mms-male", Name: "Bengali Male", Language: "bn_IN", Gender: "male", Backend: "mms", Quality: "medium", Offline: true, SizeMB: 140},
+		{ID: "bn_IN-mms-female", Name: "Bengali Female", Language: "bn_IN", Gender: "female", Backend: "mms", Quality: "medium", Offline: true, SizeMB: 140},
+	},
+	"gu_IN": {
+		{ID: "gu_IN-mms-male", Name: "Gujarati Male", Language: "gu_IN", Gender: "male", Backend: "mms", Quality: "medium", Offline: true, SizeMB: 140},
+		{ID: "gu_IN-mms-female", Name: "Gujarati Female", Language: "gu_IN", Gender: "female", Backend: "mms", Quality: "medium", Offline: true, SizeMB: 140},
+	},
+	"ta_IN": {
+		{ID: "ta_IN-mms-male", Name: "Tamil Male", Language: "ta_IN", Gender: "male", Backend: "mms", Quality: "medium", Offline: true, SizeMB: 140},
+		{ID: "ta_IN-mms-female", Name: "Tamil Female", Language: "ta_IN", Gender: "female", Backend: "mms", Quality: "medium", Offline: true, SizeMB: 140},
+	},
+	"kn_IN": {
+		{ID: "kn_IN-mms-male", Name: "Kannada Male", Language: "kn_IN", Gender: "male", Backend: "mms", Quality: "medium", Offline: true, SizeMB: 140},
+		{ID: "kn_IN-mms-female", Name: "Kannada Female", Language: "kn_IN", Gender: "female", Backend: "mms", Quality: "medium", Offline: true, SizeMB: 140},
+	},
+	"as_IN": {
+		{ID: "as_IN-mms-male", Name: "Assamese Male", Language: "as_IN", Gender: "male", Backend: "mms", Quality: "medium", Offline: true, SizeMB: 140},
+		{ID: "as_IN-mms-female", Name: "Assamese Female", Language: "as_IN", Gender: "female", Backend: "mms", Quality: "medium", Offline: true, SizeMB: 140},
+	},
+	"or_IN": {
+		{ID: "or_IN-mms-male", Name: "Odia Male", Language: "or_IN", Gender: "male", Backend: "mms", Quality: "medium", Offline: true, SizeMB: 140},
+		{ID: "or_IN-mms-female", Name: "Odia Female", Language: "or_IN", Gender: "female", Backend: "mms", Quality: "medium", Offline: true, SizeMB: 140},
 	},
 }
 
 // mmsHuggingFaceModels maps language codes to their HuggingFace model names.
 var mmsHuggingFaceModels = map[string]string{
 	"pa_IN": "facebook/mms-tts-pan",
-	"ur_PK": "facebook/mms-tts-urd",
-	"sa_IN": "facebook/mms-tts-san",
+	"ur_PK": "facebook/mms-tts-urd-script_arabic",
+	// sa_IN (Sanskrit) — no MMS model on HuggingFace; falls through to eSpeak.
+
+	// AI4Bharat language fallbacks — used when AI4Bharat models are unavailable.
+	"mr_IN": "facebook/mms-tts-mar",
+	"bn_IN": "facebook/mms-tts-ben",
+	"gu_IN": "facebook/mms-tts-guj",
+	"ta_IN": "facebook/mms-tts-tam",
+	"kn_IN": "facebook/mms-tts-kan",
+	"as_IN": "facebook/mms-tts-asm",
+	"or_IN": "facebook/mms-tts-ory",
 }
 
 // NewMMSBackend creates a new MMS-TTS backend.
@@ -64,7 +98,7 @@ func NewMMSBackend(projectRoot string, logger *logging.Logger) *MMSBackend {
 func (b *MMSBackend) Name() string { return "mms" }
 
 func (b *MMSBackend) SupportedLanguages() []string {
-	return []string{"pa_IN", "ur_PK", "sa_IN"}
+	return []string{"pa_IN", "ur_PK", "mr_IN", "bn_IN", "gu_IN", "ta_IN", "kn_IN", "as_IN", "or_IN"}
 }
 
 func (b *MMSBackend) IsAvailable() bool {
@@ -137,10 +171,14 @@ func (b *MMSBackend) Synthesize(req *BackendRequest) (*BackendResult, error) {
 	args := []string{
 		b.scriptPath,
 		"--language", langShort,
-		"--model", hfModel,
 		"--speed", fmt.Sprintf("%.2f", speed),
 		"--output", outFile,
-		"--model_dir", b.modelDir,
+		"--model-dir", b.modelDir,
+	}
+
+	// Add voice gender if specified
+	if isFemale {
+		args = append(args, "--voice", "female")
 	}
 
 	b.logger.Info("mms synthesize",
@@ -246,11 +284,13 @@ func (b *MMSBackend) isModelInstalled(language string) bool {
 }
 
 func (b *MMSBackend) findPython() {
-	for _, name := range []string{"python3", "python", "python3.10", "python3.11", "python3.12"} {
+	for _, name := range pythonSearchOrder() {
 		if path, err := exec.LookPath(name); err == nil {
-			b.pythonPath = path
-			b.logger.Info("found python for mms backend", "path", path)
-			return
+			if validatePython(path) {
+				b.pythonPath = path
+				b.logger.Info("found python for mms backend", "path", path)
+				return
+			}
 		}
 	}
 	b.logger.Warn("python not found — mms backend unavailable")
